@@ -15,6 +15,26 @@ A round **4″ or 7″ touch display** flight and marine tracker for Raspberry P
 </div>
 ---
 
+## Additional round displays in this fork
+
+This fork of [FlightScnr Pi by Yash Mulgaonkar](https://github.com/yashmulgaonkar/FlightScnr_Pi) adds native-mode detection for connected 720×720 and 800×800 DSI displays. It reads the modes exposed by Linux; a resolution is **not** a reliable model identifier. If detection is ambiguous or no DSI panel is connected, existing display configuration is left alone. Select and enable the correct firmware overlay before installation; the installer does not identify a panel electrically or install its driver automatically.
+
+| Display | Interface and native resolution | Firmware and status |
+| --- | --- | --- |
+| [3.4inch DSI LCD (C), SKU 24321](https://www.waveshare.com/wiki/3.4inch_DSI_LCD_%28C%29) | DSI, 800×800 | `dtoverlay=vc4-kms-dsi-waveshare-panel,3_4_inch` on DSI1; tested displaying radar on Raspberry Pi 3 Model B v1.2, 1 GB, Raspberry Pi OS Trixie. |
+| [3.4-DSI-TOUCH-C](https://www.waveshare.com/wiki/3.4-DSI-TOUCH-C) | DSI, 800×800 | Different product from SKU 24321. Follow its own Waveshare instructions; not tested with this fork. |
+| [4inch DSI LCD (C)](https://www.waveshare.com/4inch-dsi-lcd-c.htm) | DSI, 720×720 | Original upstream panel; `dtoverlay=vc4-kms-dsi-waveshare-panel,4_0_inchC`. |
+| [4-DSI-TOUCH-C](https://www.waveshare.com/wiki/4-DSI-TOUCH-C) | DSI, 720×720 | Different overlay: `dtoverlay=vc4-kms-dsi-waveshare-panel-v2,4_0_inch_c`; external panel power required. |
+| [7inch 1080×1080 LCD](https://www.waveshare.com/7inch-1080x1080-lcd.htm) | HDMI, USB touch, 1080×1080 | Supported upstream; use the 7-inch instructions below. |
+| [8.2inch 1080×1080 LCD](https://docs.waveshare.com/8.2inch_1080x1080_LCD) | HDMI, USB touch, 1080×1080 | Candidate, **not tested**. Use its own EDID/timing and power instructions; do not assume 7-inch HDMI timings apply. |
+
+For DSI0 and other boards follow the specific manufacturer's guide. The SKU 24321 also needs external power as documented by Waveshare. Display and touch operation depend on the correct driver, power and rotation; native-mode detection alone cannot guarantee compatibility. Touch, brightness and long-term stability have not been independently validated for every model.
+
+Photos of the working 3.4-inch build, shared by its owner:
+
+![Raspberry Pi 3 Model B v1.2 connected to the round display](docs/images/rpi3-3.4-rear.jpeg)
+![FlightScnr radar running on the 3.4-inch round display](docs/images/rpi3-3.4-radar.jpeg)
+
 ## Features
 
 Live aircraft (and optional marine traffic) on a circular radar, with rich detail screens when you tap. Powered by **FR24**, **[adsb.fi](https://adsb.fi)**, optional local dump1090/readsb, **Tomorrow.io** weather, optional precipitation from **[LibreWXR](https://librewxr.net/)** (RainViewer fallback), optional route enrichment, **USGS earthquakes**, and wildfire layers (CAL FIRE / NIFC / NASA FIRMS). Filter the radar by altitude, ground speed, or **airline** (for example, show only Southwest). Configure everything from the web portal. Full detail: [Features wiki](https://github.com/yashmulgaonkar/FlightScnr_Pi/wiki/Features).

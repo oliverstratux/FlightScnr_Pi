@@ -614,10 +614,29 @@ restore_boot_files_if_blank() {
     fi
 }
 
-configure_display_720x720() {
-    # Waveshare 4″ DSI (C) is natively 720×720. Persist that mode for labwc
-    # (kanshi) and X11 (dispsetup.sh). Never abort install if outputs differ.
-    local mode="720x720"
+configure_display_native_dsi() {
+    # A resolution identifies a mode, not the physical panel or its overlay.
+    # Only configure an unambiguous connected DSI mode; leave HDMI and unknown
+    # or disconnected displays untouched. Do not infer/change firmware drivers.
+    local mode="" connector candidate found=""
+    for connector in /sys/class/drm/card*-DSI-*; do
+        [ -r "$connector/status" ] || continue
+        [ "$(cat "$connector/status")" = connected ] || continue
+        [ -r "$connector/modes" ] || continue
+        while IFS= read -r candidate; do
+            case "$candidate" in 720x720|800x800) ;; *) continue ;; esac
+            if [ -n "$found" ] && [ "$found" != "$candidate" ]; then
+                log_warn "Ambiguous DSI modes; keeping existing display configuration"
+                return 0
+            fi
+            found="$candidate"
+        done < "$connector/modes"
+    done
+    if [ -z "$found" ]; then
+        log_warn "No unambiguous 720x720 or 800x800 DSI mode detected; keeping display configuration"
+        return 0
+    fi
+    mode="$found"
     local kanshi_body
     local dispsetup
     local applied=0
@@ -1988,7 +2007,7 @@ cmd_install() {
     # First: heal a config.txt/cmdline.txt blanked by an interrupted update.
     restore_boot_files_if_blank || log_warn "Boot config sanity check failed (continuing)"
     # Before splash/UI assets so the panel is in native mode as early as possible.
-    configure_display_720x720
+    configure_display_native_dsi
     install_ui_fonts
     install_weather_icons
     install_aircraft_icons
