@@ -7,7 +7,13 @@ The HDMI service starts the original FlightScnr application and web portal.
 The sidebar opens the native weather forecast and digital clock, analog and
 night faces, Flieger, moon, flight board, ISS, tracking, About and Settings.
 Drag with the left mouse button to use the original swipe gestures.
-Choose Radar for the original interactive display or Local map for the
+In Settings, turn the mouse wheel to scroll the current list. One more
+notch at the bottom or top moves to the next or previous settings page.
+A picker stays on its own list. On either map the wheel changes the zoom.
+
+Choose Radar for the native interactive display with a rectangular basemap
+and a horizontal row of weather, time and audio controls. On wide displays
+the map extends beyond the central sweep area. Choose Local map for the
 rectangular dump1090-fa view. That map runs at 5 fps and reads positions
 once per second. It uses its own zoom and map style. The native radar uses
 the original provider and layer settings. The two views can show different

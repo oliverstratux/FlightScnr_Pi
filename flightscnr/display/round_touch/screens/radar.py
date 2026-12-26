@@ -378,7 +378,8 @@ def _build_frame_layer(build: pygame.Surface, backdrop, flights, offset) -> bool
     # baked into the static layer so the fast dirty-rect present path can stay
     # active (drawing the rim into the logical buffer every tick forced a
     # full-frame rotate/flip and strobed the display).
-    draw.apply_round_bezel(build)
+    if not map_bg.hdmi_width:
+        draw.apply_round_bezel(build)
     rim_baked = False
     # Smooth motion draws the rim per frame instead (live_rim_spec): this
     # layer only rebuilds every few seconds there, so a baked rim froze on.

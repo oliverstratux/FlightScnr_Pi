@@ -273,7 +273,12 @@ class Landscape:
         self.window = screen
         w, h = screen.get_size()
         self.side = min(h, int(w * .80))
+        from display.round_touch import map_bg
         self.panel = screen.subsurface((0, 0, self.side, self.side))
+        self.margin = max(0, (int(w * .80) - self.side) // 2)
+        self.radar_width = self.side + 2 * self.margin
+        self.radar_panel = screen.subsurface((self.margin, 0, self.side, self.side))
+        map_bg.hdmi_width = self.radar_width
         self.local = True
         self.dashboard = Dashboard(screen, tuple(LOCATION_HOME), os.getenv("HDMI_LABEL", ""))
         self.dashboard.list_bottom = self.layout(True)[0][1].top - 30
@@ -281,9 +286,9 @@ class Landscape:
         self.rows = None
         self.pressed = False
 
-    def layout(self, local):
+    def layout(self, local, radar=False):
         w, h = self.window.get_size()
-        start = self.dashboard.mw if local else self.side
+        start = self.dashboard.mw if local else (self.radar_width if radar else self.side)
         cell = (w - start - 24) // 2
         step = min(60, h // 16) if local else min(82, h // 9)
         top = h - 6 * step - 64 if local else (h - 6 * step) // 2
@@ -299,8 +304,26 @@ class Landscape:
     def showing_map(self, app):
         return self.local and app.screen == "radar" and self.enabled(app)
 
+    def _paint_edges(self):
+        # Extend the same projected basemap to the edges of wide desktops.
+        # The original sweep and overlay renderer keeps its square coordinates.
+        from display.round_touch import map_bg, radar_hud, settings
+
+        if not self.margin:
+            return
+        for x in (0, self.margin + self.side):
+            edge = self.window.subsurface((x, 0, self.margin, self.side))
+            edge.fill(DARK)
+            map_bg.draw_background(edge, pan_offset=(self.margin - x, 0))
+            if settings.radar_hud_enabled():
+                bar = pg.Surface((self.margin, theme.s(34)), pg.SRCALPHA)
+                bar.fill(radar_hud._hud_chrome()[1])
+                edge.blit(bar, (0, 0))
+
     def paint(self, app):
         local = self.showing_map(app)
+        radar = app.screen == "radar" and not local
+        app._display = self.radar_panel if radar else self.panel
         w, h = self.window.get_size()
         if local:
             view = self.dashboard
@@ -310,12 +333,15 @@ class Landscape:
                 self.refresh = time.monotonic() + 1
             view.render(self.rows)
         else:
-            self.window.fill(DARK, (self.side, 0, w-self.side, h))
+            start = self.radar_width if radar else self.side
+            self.window.fill(DARK, (start, 0, w-start, h))
+            if radar:
+                self._paint_edges()
             self.window.fill(DARK, (0, self.side, self.side, h-self.side))
         if self.enabled(app):
-            buttons = self.layout(local)
+            buttons = self.layout(local, radar)
             if not local:
-                self.dashboard.text("FlightScnr", self.side+16, buttons[0][1].top-44, 32, GREEN, True)
+                self.dashboard.text("FlightScnr", start+16, buttons[0][1].top-44, 32, GREEN, True)
             for page, rect in buttons:
                 active = page == ("local" if local else app.screen)
                 pg.draw.rect(self.window, GREEN if active else "#163348", rect, border_radius=8)
@@ -333,11 +359,22 @@ class Landscape:
         if event.type == pg.MOUSEBUTTONUP and self.pressed:
             self.pressed = False
             return True
-        if not self.enabled(app):
-            return False
         local = self.showing_map(app)
+        radar = app.screen == "radar" and not local
+        if not self.enabled(app):
+            if radar and hasattr(event, "pos"):
+                event.pos = (event.pos[0] - self.margin, event.pos[1])
+            return False
+        if event.type == pg.MOUSEWHEEL and not local:
+            if event.y and app.screen == "settings":
+                app._wheel_settings(event.y)
+                return True
+            if event.y and radar and not app._radar_modal_active():
+                app._note_activity()
+                app._apply_scale_step(-event.y)
+                return True
         if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-            for page, rect in self.layout(local):
+            for page, rect in self.layout(local, radar):
                 if rect.collidepoint(event.pos):
                     self.pressed = True
                     app._return_to_radar()
@@ -347,6 +384,8 @@ class Landscape:
                     app._note_activity()
                     app._safe_draw()
                     return True
+        if radar and hasattr(event, "pos"):
+            event.pos = (event.pos[0] - self.margin, event.pos[1])
         if local and event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP,
                                     pg.MOUSEMOTION, pg.MOUSEWHEEL):
             self.dashboard.handle(event)

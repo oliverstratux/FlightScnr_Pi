@@ -361,10 +361,17 @@ def _cache_key_for_scale(scale_index: int) -> tuple | None:
     )
 
 
+# Set by the HDMI window before background workers start. Round panels keep
+# their original cache and circular mask.
+hdmi_width = 0
+
+
 def _cache_path_for_key(key: tuple) -> str:
     lat, lon, scale_idx, style = key[0], key[1], key[2], key[3]
     auth = key[4] if len(key) > 4 else -1
     auth_tag = f"_k{auth}" if auth in (0, 1) else ""
+    if hdmi_width:
+        auth_tag += f"_rect{hdmi_width}x{theme.SIZE}"
     return os.path.join(CACHE_DIR, f"bg_{style}{auth_tag}_{lat}_{lon}_{scale_idx}.png")
 
 
@@ -952,7 +959,8 @@ def _build_background_result(
     span_km = theme.VISIBLE_RADIUS / px_per_km
     lat_delta = span_km / 110.574
     cos_lat = max(0.01, math.cos(math.radians(home_lat)))
-    lon_delta = span_km / (111.320 * cos_lat)
+    half_width = max(theme.VISIBLE_RADIUS, hdmi_width / 2)
+    lon_delta = (half_width / px_per_km) / (111.320 * cos_lat)
 
     x_min = _lon_to_tile_x(home_lon - lon_delta, zoom) - 1
     x_max = _lon_to_tile_x(home_lon + lon_delta, zoom) + 1
@@ -993,7 +1001,8 @@ def _build_background_result(
     # +1px overlap so scaled tile seams do not leave gaps after rounding.
     scaled_side = max(1, int(math.ceil(TILE_SIZE * render_scale)) + 1) if scaled else TILE_SIZE
 
-    canvas = pygame.Surface((diameter, diameter))
+    width = max(diameter, hdmi_width + TILE_SIZE)
+    canvas = pygame.Surface((width, diameter))
     canvas.fill(theme.BG)
     for ty in range(y_min, y_max + 1):
         for tx in range(x_min, x_max + 1):
@@ -1002,7 +1011,7 @@ def _build_background_result(
                 continue
             nw_lat, nw_lon = _tile_nw_lat_lon(zoom, tx, ty)
             tile_px, tile_py = _mercator_pixel(nw_lat, nw_lon, zoom)
-            px = center + int(round((tile_px - home_px) * render_scale))
+            px = width // 2 + int(round((tile_px - home_px) * render_scale))
             py = center + int(round((tile_py - home_py) * render_scale))
             if scaled:
                 tile = pygame.transform.smoothscale(
@@ -1021,7 +1030,8 @@ def _build_background_result(
         render_scale,
     )
     canvas = _style_for_radar(canvas, provider)
-    canvas = _apply_circle_mask(canvas)
+    if not hdmi_width:
+        canvas = _apply_circle_mask(canvas)
     return canvas, status, len(tiles)
 
 

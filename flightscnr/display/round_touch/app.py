@@ -1726,7 +1726,7 @@ class RoundTouchDisplay:
         # System → Reboot, portal X11 switch).
         self._draw_reboot_progress_overlay()
         _t = time.perf_counter()
-        if not bezel_applied:
+        if not bezel_applied and not (self._landscape and self.screen == SCREEN_RADAR):
             draw.apply_round_bezel(self.surface)
         if FRAME_DEBUG:
             self._stage("3_bezel", time.perf_counter() - _t)
@@ -4713,6 +4713,28 @@ class RoundTouchDisplay:
         disp = 0.55 * limit * x / (0.55 * abs(x) + limit)
         return self._scroll.offset + int(round(disp))
 
+    def _wheel_settings(self, steps: int) -> None:
+        if not steps or self._system_confirm is not None or self.input.is_dragging():
+            return
+        self._scroll_momentum_v = self._overscroll = self._overscroll_v = 0.0
+        picker = self._atc_picker is not None
+        scroll = self._atc_picker_scroll if picker else self._scroll
+        before = scroll.offset
+        scroll.step(-steps * nav.scroll_step())
+        # An extra wheel notch at the end follows the footer. A picker always
+        # stays on its own list, even when it has just one item.
+        if not picker and scroll.offset == before:
+            adjacent = info.next_page if steps < 0 else info.prev_page
+            page = adjacent(self.settings_page)
+            if page is not None:
+                self._set_settings_page(page)
+                if steps > 0:
+                    self._safe_draw()
+                    scroll.offset = scroll.max_offset
+        self._note_activity()
+        self._invalidate_timeout_content_cache()
+        self._safe_draw()
+
     def _apply_scroll_delta(self, delta: int):
         if not delta:
             return
@@ -5744,7 +5766,8 @@ class RoundTouchDisplay:
                 # the direction a finger drag moves the list.
                 delta = nav.scroll_step() if swipe == input_handler.SWIPE_UP else -nav.scroll_step()
                 self._apply_scroll_delta(delta)
-        if tap and not theme.in_visible_circle(tap[0], tap[1]):
+        rectangular = self._landscape and self.screen == SCREEN_RADAR
+        if tap and not rectangular and not theme.in_visible_circle(tap[0], tap[1]):
             tap = None
         if tap and self._tracking_cleared_popup:
             if tracked.tracking_cleared_ok_hit(tap[0], tap[1]):

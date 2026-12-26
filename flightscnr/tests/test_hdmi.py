@@ -67,7 +67,7 @@ class HDMI(unittest.TestCase):
                 nav = hdmi.Landscape(screen)
                 for local in (True, False):
                     nav.local = local
-                    for page, rect in nav.layout(local):
+                    for page, rect in nav.layout(local, radar=not local):
                         self.assertTrue(screen.get_rect().contains(rect))
                         if not local:
                             self.assertGreaterEqual(rect.left, nav.side)
@@ -75,14 +75,51 @@ class HDMI(unittest.TestCase):
                         app._session_unlocked = False
                         self.assertFalse(nav.handle(app, event))
                         app._session_unlocked = True
+                        # Each SDL press has fresh desktop coordinates.
+                        event = pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=rect.center)
                         self.assertTrue(nav.handle(app, event))
                         if page not in ("radar", "local"):
                             app._open_screen.assert_called_with(page)
                         self.assertTrue(nav.handle(app, pg.event.Event(pg.MOUSEBUTTONUP, button=1)))
                         nav.local = local
+                app.screen = "settings"
+                wheel = pg.event.Event(pg.MOUSEWHEEL, y=-1)
+                self.assertTrue(nav.handle(app, wheel))
+                app._wheel_settings.assert_called_with(-1)
+                app.screen = "radar"
+                app._radar_modal_active.return_value = False
+                self.assertTrue(nav.handle(app, wheel))
+                app._apply_scale_step.assert_called_with(1)
+                center_click = pg.event.Event(pg.MOUSEBUTTONDOWN, button=1,
+                                        pos=(nav.radar_width // 2, nav.side // 2))
+                self.assertFalse(nav.handle(app, center_click))
+                self.assertEqual(center_click.pos, (nav.side // 2, nav.side // 2))
             payload["now"] -= 60
             feed.write_text(json.dumps(payload))
             self.assertIsNone(hdmi.tracks(feed, center))
+
+
+    def test_settings_wheel(self):
+        from unittest.mock import Mock
+        from display.round_touch import nav
+        from display.round_touch.app import RoundTouchDisplay
+        from display.round_touch.screens import info
+
+        app = Mock(_system_confirm=None, _atc_picker=None, settings_page=info.PAGE_MAIN)
+        app.input.is_dragging.return_value = False
+        app._scroll = nav.ScrollState()
+        app._scroll.max_offset = 2 * nav.scroll_step()
+        RoundTouchDisplay._wheel_settings(app, -1)
+        self.assertEqual(app._scroll.offset, nav.scroll_step())
+        RoundTouchDisplay._wheel_settings(app, -2)
+        self.assertEqual(app._scroll.offset, app._scroll.max_offset)
+        app._set_settings_page.assert_not_called()
+        RoundTouchDisplay._wheel_settings(app, -1)
+        app._set_settings_page.assert_called_once_with(info.next_page(info.PAGE_MAIN))
+        app._atc_picker = {"kind": "language"}
+        app._atc_picker_scroll = nav.ScrollState()
+        RoundTouchDisplay._wheel_settings(app, -1)
+        app._set_settings_page.assert_called_once()
 
 
 if __name__ == "__main__":

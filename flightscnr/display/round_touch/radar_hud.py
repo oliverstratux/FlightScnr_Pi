@@ -493,6 +493,23 @@ def _geometry(wx: dict | None = None) -> dict:
                 y += icon_h + (gap if has_temp else 0)
             if has_temp:
                 temp_c = (cx_w + temp_dx, y + temp_h // 2)
+    hdmi = os.environ.get("FLIGHTSCNR_HDMI") == "1"
+    if hdmi:
+        # Keep icon hit boxes and the volume popover in the same coordinates
+        # as the top bar. The cluster widths allow for 12/24 hour formats.
+        y = band // 2
+        pieces = [("wx_icon", wx_icon_w), ("temp", temp_w), ("wind", wind_w),
+                  ("aqi", aqi_w), ("floor", floor_w), ("home", icon_px),
+                  ("clock", clock_w)] + [(name, icon_px) for name in right_names]
+        pieces = [(name, width) for name, width in pieces if width]
+        gap = (theme.SIZE - sum(width for _, width in pieces)) / (len(pieces) + 1)
+        x = gap
+        for name, width in pieces:
+            centers[name] = (round(x + width / 2), y)
+            x += width + gap
+        wx_icon_c = centers.get("wx_icon", (0, y))
+        temp_c = centers.get("temp", (0, y))
+        weather_c = wx_icon_c if has_wx_icon else temp_c
     wind_c = centers.get("wind", (cx, y_fallback))
     aqi_c = centers.get("aqi", (cx, y_fallback))
     home_c = centers.get("home", (cx, y_fallback))
@@ -521,7 +538,8 @@ def _geometry(wx: dict | None = None) -> dict:
     global _layout_base
     _layout_base = dict(base)
 
-    for key, (dx, dy) in settings.radar_hud_layout().items():
+    offsets = {} if hdmi else settings.radar_hud_layout()
+    for key, (dx, dy) in offsets.items():
         if key not in base:
             continue
         bx, by = base[key]
@@ -554,7 +572,10 @@ def _geometry(wx: dict | None = None) -> dict:
         int(round(cx + pop_r * math.cos(mid))),
         int(round(cy + pop_r * math.sin(mid))),
     )
+    if hdmi:
+        pop_c = (cx, band + theme.s(35))
     return {
+        "hdmi": hdmi,
         "cx": cx,
         "cy": cy,
         "mid": mid,
@@ -1214,7 +1235,12 @@ def draw_hud(
         arrow_px = int(g.get("arrow_px") or icon_px)
         color, fill_rgba = _hud_chrome()
         light_icons = settings.radar_hud_dark()
-        if alpha > 0:
+        if g["hdmi"]:
+            _hud_bounds = pygame.Rect(0, 0, theme.SIZE, g["band"])
+            bar = pygame.Surface(_hud_bounds.size, pygame.SRCALPHA)
+            bar.fill(fill_rgba)
+            surface.blit(bar, (0, 0))
+        elif alpha > 0:
             bounds = _draw_curved_white_pill(
                 surface,
                 g["cx"],
@@ -1570,6 +1596,8 @@ def reserved_arc() -> tuple[float, float, int, int] | None:
     couple of seconds because the width follows live content (AQI, AutoFloor).
     """
     global _arc_cache
+    if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+        return None
     now = time.monotonic()
     ts, cached = _arc_cache
     if now - ts < 2.0:

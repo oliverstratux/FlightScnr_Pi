@@ -626,7 +626,8 @@ def present_radar_sweep(
         frame_debug.stage("4p_overlays", time.perf_counter() - _t)
 
     _t = time.perf_counter()
-    if full_refresh:
+    if full_refresh or display.get_abs_offset() != (0, 0):
+        # Dirty rectangles are panel-relative, but SDL updates the full window.
         pygame.display.flip()
     else:
         dirty = [
