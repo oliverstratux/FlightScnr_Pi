@@ -460,6 +460,8 @@ def hide_kiosk_cursor(*, reason: str = "unspecified") -> None:
     thread. Timer retries used to call this from ``Thread-1`` / ``Thread-2``
     / ``Thread-3`` at 0.5s / 2s / 8s and wedged touch-as-mouse until restart.
     """
+    if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+        return
     thread = threading.current_thread().name
     if reason in _PER_TOUCH_HIDE_REASONS:
         logger.warning(

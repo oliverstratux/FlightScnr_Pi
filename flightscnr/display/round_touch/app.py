@@ -209,6 +209,8 @@ class RoundTouchDisplay:
     _power_confirm: str | None = None
     _manual_screen_off = False
 
+    _landscape = None
+
     def __init__(self):
         from utilities import system_control
 
@@ -223,6 +225,11 @@ class RoundTouchDisplay:
         self._fullscreen = bool(fullscreen)
         requested = theme.SIZE
         self._display = video.init_display(requested, requested, self._fullscreen)
+        if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+            from hdmi import Landscape
+            self._landscape = Landscape(self._display)
+            self._display = self._landscape.panel
+            theme.SWEEP_FRAME_MS = 100
         fit_side = min(self._display.get_size())
         if fit_side != theme.SIZE:
             logger.info(
@@ -1486,6 +1493,8 @@ class RoundTouchDisplay:
         pygame.display.flip()
 
     def _draw(self):
+        if self._landscape and self._landscape.paint(self):
+            return
         if self._fatal_error:
             draw.draw_error(self.surface, self._fatal_error)
             self._draw_reboot_progress_overlay()
@@ -7526,6 +7535,8 @@ class RoundTouchDisplay:
                         )
                 _lt = time.perf_counter()
                 for event in pygame.event.get():
+                    if self._landscape and self._landscape.handle(self, event):
+                        continue
                     if event.type in (
                         pygame.MOUSEMOTION,
                         pygame.MOUSEBUTTONDOWN,
@@ -7914,6 +7925,11 @@ class RoundTouchDisplay:
                         self._safe_draw()
                         self._last_static_draw = now
                     time.sleep(0.05)
+                elif self._landscape and self._landscape.showing_map(self):
+                    if now - self._last_radar_draw >= .2:
+                        self._safe_draw()
+                        self._last_radar_draw = now
+                    time.sleep(.025)
                 elif self.screen == SCREEN_RADAR:
                     radar.tick_sweep()
                     # Keep radar cadence even when the sweep beam is hidden so

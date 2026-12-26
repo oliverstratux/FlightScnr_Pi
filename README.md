@@ -2,10 +2,10 @@
 
 ## HDMI receiver edition
 
-This branch adds a lightweight [rectangular ADS-B dashboard](docs/hdmi.md)
+This branch adds [HDMI navigation and a local ADS-B map](docs/hdmi.md)
 to [FlightScnr Pi by Yash Mulgaonkar](https://github.com/yashmulgaonkar/FlightScnr_Pi)
-under CC BY-NC-SA 4.0. It uses a local dump1090-fa feed and a full-width
-layout for 1920 x 1080 or the desktop's native landscape resolution.
+under CC BY-NC-SA 4.0. The desktop service runs the original application with a sidebar for weather,
+clock faces, settings and tracking, plus a rectangular dump1090-fa map.
 
 ## Original round display
 

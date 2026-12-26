@@ -14,7 +14,12 @@ StartLimitBurst=4
 
 [Service]
 WorkingDirectory=%h/FlightScnr/flightscnr
-ExecStart=/bin/sh -c '. ../receiver.env && exec /usr/bin/python3 -u hdmi.py'
+Environment=MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
+Environment=FLIGHTSCNR_HDMI=1 FLIGHTSCNR_SKIP_WIFI_SETUP=1 WEB_PORT=8099
+Environment=FLIGHTSCNR_DATA_DIR=%h/.local/share/flightscnr-hdmi
+Environment=DISPLAY_ROTATION=0 RADAR_MAP_PROVIDER=osm TEMPERATURE_UNITS=metric
+Environment=DUMP1090_ENABLED=True DUMP1090_URL=http://127.0.0.1/skyaware/data/aircraft.json
+ExecStart=/bin/sh -c '. ../receiver.env && exec ../.venv/bin/python -u flightscnr.py'
 Restart=on-failure
 RestartSec=8
 Nice=10

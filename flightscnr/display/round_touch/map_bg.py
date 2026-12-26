@@ -1232,6 +1232,9 @@ def request_background_for_key(key: tuple, force: bool = False):
 
 def prewarm_all_scales():
     """Load every scale from disk, then fetch any missing maps one at a time."""
+    if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+        # The receiver also runs SDR decoders. Load each zoom only on demand.
+        return
     if not _enabled():
         return
 

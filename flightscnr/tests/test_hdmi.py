@@ -59,6 +59,27 @@ class HDMI(unittest.TestCase):
                 for button, delta in zip(view.buttons, (1, 0, 0)):
                     view.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=button.center))
                     self.assertEqual(view.z, view.initial_zoom + delta)
+                from unittest.mock import Mock
+                app = Mock(screen="radar", _session_unlocked=False, _wifi_setup_mode=False,
+                           _fatal_error=None, _power_menu_open=False)
+                app._alarm_overlay_active.return_value = False
+                app._ram_notice_active.return_value = False
+                nav = hdmi.Landscape(screen)
+                for local in (True, False):
+                    nav.local = local
+                    for page, rect in nav.layout(local):
+                        self.assertTrue(screen.get_rect().contains(rect))
+                        if not local:
+                            self.assertGreaterEqual(rect.left, nav.side)
+                        event = pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=rect.center)
+                        app._session_unlocked = False
+                        self.assertFalse(nav.handle(app, event))
+                        app._session_unlocked = True
+                        self.assertTrue(nav.handle(app, event))
+                        if page not in ("radar", "local"):
+                            app._open_screen.assert_called_with(page)
+                        self.assertTrue(nav.handle(app, pg.event.Event(pg.MOUSEBUTTONUP, button=1)))
+                        nav.local = local
             payload["now"] -= 60
             feed.write_text(json.dumps(payload))
             self.assertIsNone(hdmi.tracks(feed, center))

@@ -128,6 +128,10 @@ def init_display(width: int, height: int, fullscreen: bool) -> pygame.Surface:
             from display.round_touch import gpu
 
             # GPU renderer when chosen and available; None means the CPU one.
+            if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+                surface = pygame.display.set_mode((0, 0), flags)
+                pygame.mouse.set_visible(True)
+                return surface
             surface = gpu.open_display(width, height, flags)
             if surface is None:
                 surface = pygame.display.set_mode((width, height), flags)

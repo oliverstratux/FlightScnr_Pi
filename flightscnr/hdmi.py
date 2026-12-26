@@ -247,7 +247,7 @@ class Dashboard:
         ordered = sorted(rows or [], key=lambda a: a["icao_hex"] != self.selected)
         for i, a in enumerate(ordered):
             y = (365 + 61*i)*s
-            if y > self.h-70*s:
+            if y > getattr(self, "list_bottom", self.h-70*s):
                 break
             line = pg.Rect(self.mw, y-28*s, self.w-self.mw, 56*s)
             self.hits.append((line, a["icao_hex"]))
@@ -259,6 +259,101 @@ class Dashboard:
             self.text(f'{a["nm"]:.0f} NM', end, y, 18, GREEN, False, True)
         self.text("dump1090-fa", x, self.h-35*s, 20, DIM)
         pg.draw.circle(screen, GOLD if rows is None else GREEN, (end, self.h-35*s), 6)
+
+
+class Landscape:
+    """Keep the original screen coordinates and use the spare width for navigation."""
+
+    pages = ("local", "radar", "clock", "analog_clock", "analog_clock_night",
+             "flieger_clock", "moon", "flip_board", "iss", "tracked", "details", "settings")
+
+    def __init__(self, screen):
+        from config import LOCATION_HOME
+
+        self.window = screen
+        w, h = screen.get_size()
+        self.side = min(h, int(w * .80))
+        self.panel = screen.subsurface((0, 0, self.side, self.side))
+        self.local = True
+        self.dashboard = Dashboard(screen, tuple(LOCATION_HOME), os.getenv("HDMI_LABEL", ""))
+        self.dashboard.list_bottom = self.layout(True)[0][1].top - 30
+        self.refresh = 0
+        self.rows = None
+        self.pressed = False
+
+    def layout(self, local):
+        w, h = self.window.get_size()
+        start = self.dashboard.mw if local else self.side
+        cell = (w - start - 24) // 2
+        step = min(60, h // 16) if local else min(82, h // 9)
+        top = h - 6 * step - 64 if local else (h - 6 * step) // 2
+        return [(page, pg.Rect(start + 12 + i % 2 * cell, top + i // 2 * step,
+                               cell - 5, step - 7)) for i, page in enumerate(self.pages)]
+
+    def enabled(self, app):
+        return (app._session_unlocked and not app._wifi_setup_mode
+                and not app._alarm_overlay_active() and not app._ram_notice_active()
+                and not app._power_menu_open and not app._fatal_error
+                and app.screen not in ("update_notes", "disclaimer", "wifi_setup"))
+
+    def showing_map(self, app):
+        return self.local and app.screen == "radar" and self.enabled(app)
+
+    def paint(self, app):
+        local = self.showing_map(app)
+        w, h = self.window.get_size()
+        if local:
+            view = self.dashboard
+            view.update_map()
+            if time.monotonic() >= self.refresh:
+                self.rows = tracks(FEED, view.center)
+                self.refresh = time.monotonic() + 1
+            view.render(self.rows)
+        else:
+            self.window.fill(DARK, (self.side, 0, w-self.side, h))
+            self.window.fill(DARK, (0, self.side, self.side, h-self.side))
+        if self.enabled(app):
+            buttons = self.layout(local)
+            if not local:
+                self.dashboard.text("FlightScnr", self.side+16, buttons[0][1].top-44, 32, GREEN, True)
+            for page, rect in buttons:
+                active = page == ("local" if local else app.screen)
+                pg.draw.rect(self.window, GREEN if active else "#163348", rect, border_radius=8)
+                title = tr("hdmi.nav." + page)
+                size = min(22, rect.width // 6, rect.height // 2)
+                while size > 10 and font(size, True).size(title)[0] > rect.width - 8:
+                    size -= 1
+                img = font(size, True).render(title, True, DARK if active else WHITE)
+                self.window.blit(img, img.get_rect(center=rect.center))
+        if local:
+            pg.display.flip()
+        return local
+
+    def handle(self, app, event):
+        if event.type == pg.MOUSEBUTTONUP and self.pressed:
+            self.pressed = False
+            return True
+        if not self.enabled(app):
+            return False
+        local = self.showing_map(app)
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            for page, rect in self.layout(local):
+                if rect.collidepoint(event.pos):
+                    self.pressed = True
+                    app._return_to_radar()
+                    self.local = page == "local"
+                    if page not in ("local", "radar"):
+                        app._open_screen(page)
+                    app._note_activity()
+                    app._safe_draw()
+                    return True
+        if local and event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP,
+                                    pg.MOUSEMOTION, pg.MOUSEWHEEL):
+            self.dashboard.handle(event)
+            if event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEWHEEL):
+                app._note_activity()
+            return True
+        return False
 
 
 def events():

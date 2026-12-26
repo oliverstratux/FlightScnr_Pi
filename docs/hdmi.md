@@ -3,12 +3,20 @@
 Adapted from [FlightScnr Pi by Yash Mulgaonkar](https://github.com/yashmulgaonkar/FlightScnr_Pi),
 CC BY-NC-SA 4.0. For hobby use only. Never use for navigation or safety decisions.
 
-The HDMI entry point reuses the FlightScnr boot warning, settings, translations,
-fonts and dump1090 aircraft parser. Its rectangular renderer runs at 5 fps,
-reads local positions once per second and stays on the radar when traffic stops.
-The sidebar lists the nearest positioned aircraft, including those outside the map.
-No cloud aircraft account, Chromium or SDR access is needed. The round menus,
-weather, audio, FLARM and portal are outside this mode.
+The HDMI service starts the original FlightScnr application and web portal.
+The sidebar opens the native weather forecast and digital clock, analog and
+night faces, Flieger, moon, flight board, ISS, tracking, About and Settings.
+Drag with the left mouse button to use the original swipe gestures.
+Choose Radar for the original interactive display or Local map for the
+rectangular dump1090-fa view. That map runs at 5 fps and reads positions
+once per second. It uses its own zoom and map style. The native radar uses
+the original provider and layer settings. The two views can show different
+traffic. Neither reads raw FLARM packets.
+
+The portal listens on port 8099 on all interfaces. Use it on a trusted LAN.
+Provider-specific features still require the appropriate accounts. Audio
+and system controls depend on installed programs, devices and permissions.
+The desktop service leaves Wi-Fi provisioning to Raspberry Pi OS.
 
 ## Raspberry Pi OS Desktop with Wayland and desktop auto-login
 
@@ -17,10 +25,12 @@ Clone this branch into ~/FlightScnr. Install the system packages and create
 a local receiver.env with your map center in decimal degrees (example below).
 
 ```sh
-sudo apt install python3-pygame python3-pil python3-requests python3-dotenv
+sudo apt install python3-pygame python3-pil python3-requests python3-dotenv python3-venv
 cd ~/FlightScnr
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
 cat > receiver.env <<'ENV'
-export HOME_LAT=48.0 HOME_LON=2.0 HDMI_LABEL=HOME HDMI_LANGUAGE=en
+export HOME_LAT=48.0 HOME_LON=2.0 HDMI_LABEL=HOME
 export SDL_VIDEODRIVER=wayland
 ENV
 mkdir -p ~/.config/systemd/user ~/.config/autostart
@@ -34,9 +44,9 @@ systemctl --user start flightscnr-hdmi
 Disable any other full-screen kiosk in desktop autostart. The HDMI window uses
 the current desktop mode. Select 1920 x 1080 on a Full HD monitor.
 Click the checkbox and ACCEPT on the device to remember the warning.
-It remains visible for eight seconds on subsequent starts. Escape exits.
+It remains visible for eight seconds on subsequent starts.
 
-Use the mouse wheel or + and - to zoom around the configured radar center.
+In Local map, use the mouse wheel or + and - to zoom around the configured radar center.
 Right-click or press 1:1 to restore the starting zoom and clear selection.
 Click an aircraft, its label or a traffic row to highlight it and pin its row
 to the top. Click again or click empty map space to clear the selection.
