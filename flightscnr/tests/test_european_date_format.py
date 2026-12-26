@@ -46,35 +46,22 @@ class TestDigitalDateString(unittest.TestCase):
 
 
 class TestAltimeterDateFormat(unittest.TestCase):
-    def test_us_strftime_and_label(self):
+    def test_drum_follows_language_switches(self):
         from display.round_touch.screens import analog_clock
+        from i18n import activate, active_catalog
 
-        with mock.patch(
-            "display.round_touch.screens.analog_clock.settings.use_european_date",
-            return_value=False,
+        self.addCleanup(activate, active_catalog().requested_language)
+        date = time.strptime("2026-12-26", "%Y-%m-%d")
+        for lang, digits, caption in (
+            ("en", "12 26", "MM DD"), ("fr", "26 12", "JJ MM"),
+            ("de", "26 12", "TT MM"), ("es", "26 12", "DD MM"),
+            ("nl", "26 12", "DD MM"), ("hu", "12 26", "HH NN"),
+            ("en", "12 26", "MM DD"),
         ):
-            self.assertEqual(analog_clock._altimeter_date_strftime(), "%m %d")
-            self.assertEqual(analog_clock._altimeter_date_label(), "MM DD")
-            t = time.strptime("2026-08-26", "%Y-%m-%d")
-            self.assertEqual(
-                time.strftime(analog_clock._altimeter_date_strftime(), t), "08 26"
-            )
-
-    def test_eu_strftime_and_label(self):
-        from display.round_touch.screens import analog_clock
-
-        with mock.patch(
-            "display.round_touch.screens.analog_clock.settings.use_european_date",
-            return_value=True,
-        ):
-            self.assertEqual(analog_clock._altimeter_date_strftime(), "%d %m")
-            self.assertEqual(analog_clock._altimeter_date_label(), "DD MM")
-            t = time.strptime("2026-08-26", "%Y-%m-%d")
-            self.assertEqual(
-                time.strftime(analog_clock._altimeter_date_strftime(), t), "26 08"
-            )
-            # Same width as US so drum geometry stays valid.
-            self.assertEqual(len("26 08"), len("08 26"))
+            with self.subTest(lang=lang):
+                activate(lang)
+                self.assertEqual(time.strftime(analog_clock._altimeter_date_strftime(), date), digits)
+                self.assertEqual(analog_clock._altimeter_date_label(), caption)
 
 
 class TestDateFormatSetting(unittest.TestCase):

@@ -20,20 +20,21 @@ from typing import NamedTuple
 
 import pygame
 
-from display.round_touch import draw, settings, theme
-from i18n import tr
+from display.round_touch import draw, theme
+from i18n import active_catalog, tr
 
 # Reference layout was 600×600 with center 300; scale via dial radius.
 _REF_R = 270.0
 
 
 def _altimeter_date_strftime() -> str:
-    """Drum format: US ``MM DD`` or EU ``DD MM`` (same 5-character width)."""
-    return "%d %m" if settings.use_european_date() else "%m %d"
+    """Follow the active translation, including the resolved System language."""
+    lang = active_catalog().effective_language.split("-")[0]
+    return "%d %m" if lang in {"de", "es", "fr", "nl"} else "%m %d"
 
 
 def _altimeter_date_label() -> str:
-    return "DD MM" if settings.use_european_date() else "MM DD"
+    return tr("analog.date_label")
 
 
 class _Palette(NamedTuple):

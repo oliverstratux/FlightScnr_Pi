@@ -823,6 +823,7 @@
   "quake.no_earthquakes": "Nincs földrengés",
   "quake.breadcrumb": "Földrengés",
   "analog.year": "ÉV",
+  "analog.date_label": "HH NN",
   "update_notes.unavailable": "A kiadási megjegyzések nem érhetők el",
   "update_notes.whats_new_version": "Újdonságok – {tag}",
   "update_notes.whats_new": "Újdonságok",

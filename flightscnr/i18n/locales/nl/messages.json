@@ -823,6 +823,7 @@
   "quake.no_earthquakes": "Geen aardbevingen",
   "quake.breadcrumb": "Beving",
   "analog.year": "JAAR",
+  "analog.date_label": "DD MM",
   "update_notes.unavailable": "Release notes niet beschikbaar",
   "update_notes.whats_new_version": "v{tag} wat is nieuw",
   "update_notes.whats_new": "Wat is nieuw",

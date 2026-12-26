@@ -842,6 +842,7 @@
   "quake.no_earthquakes": "No earthquakes",
   "quake.breadcrumb": "Quake",
   "analog.year": "YEAR",
+  "analog.date_label": "MM DD",
   "update_notes.unavailable": "Release notes unavailable",
   "update_notes.whats_new_version": "v{tag} what's new",
   "update_notes.whats_new": "What's new",
