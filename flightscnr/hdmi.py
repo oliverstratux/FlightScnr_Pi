@@ -9,6 +9,7 @@
 
 """Lightweight rectangular HDMI dashboard for a co-located dump1090-fa."""
 
+from copy import copy
 import io
 import json
 import math
@@ -80,13 +81,15 @@ def tile(session, z, x, y):
     return image
 
 
-def load_map(view, queue):
+def load_map(view, queue, stop):
     with requests.Session() as session:
         session.headers["User-Agent"] = "FlightScnr-HDMI/1.0 (+https://github.com/oliverstratux/FlightScnr_Pi)"
         while True:
             try:
                 for x in range(view.left // 256, (view.left + view.mw - 1) // 256 + 1):
                     for y in range(view.top // 256, (view.top + view.h - 1) // 256 + 1):
+                        if stop.is_set():
+                            return
                         img = tile(session, view.z, x, y)
                         gray = ImageOps.invert(img.convert("L"))
                         dark = ImageOps.colorize(gray, "#0b1c2a", "#a9c6d9")
@@ -96,7 +99,8 @@ def load_map(view, queue):
             except (OSError, ValueError) as err:
                 print("Map:", err, flush=True)
                 queue.put((False, None))
-                time.sleep(120)
+                if stop.wait(120):
+                    return
 
 
 @lru_cache(maxsize=32)
@@ -115,11 +119,61 @@ class Dashboard:
         self.mw = self.w - int(460 * self.scale)
         self.cx, self.cy = self.mw // 2, self.h // 2
         self.z = int(os.getenv("MAP_ZOOM", "9"))
-        x, y = project(*center, self.z)
+        self.initial_zoom = self.z
+        self.selected = None
+        self.hits = []
+        self.buttons = [pg.Rect(16 + i * 58, 16, 50, 50) for i in range(3)]
+        self.stop = threading.Event()
+        self.set_zoom(self.z)
+
+    def set_zoom(self, zoom):
+        self.z = zoom
+        self.stop.set()
+        self.stop = threading.Event()
+        self.queue = SimpleQueue()
+        self.load_after = time.monotonic() + 0.35
+        self.hits = []
+        x, y = project(*self.center, self.z)
         self.left, self.top = round(x) - self.cx, round(y) - self.cy
         self.base = pg.Surface((self.mw, self.h))
         self.base.fill("#102738")
         self.ready = None
+
+    def update_map(self):
+        if self.load_after and time.monotonic() >= self.load_after:
+            self.load_after = None
+            threading.Thread(target=load_map, args=(copy(self), self.queue, self.stop),
+                             daemon=True).start()
+        while not self.queue.empty():
+            pos, data = self.queue.get()
+            if data is None:
+                self.ready = pos
+            else:
+                self.base.blit(pg.image.frombytes(data, (256, 256), "RGB"), pos)
+
+    def handle(self, event):
+        if event.type == pg.MOUSEWHEEL:
+            zoom = self.z + event.y
+        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 3:
+            self.selected = None
+            zoom = self.initial_zoom
+        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            for index, rect in enumerate(self.buttons):
+                if rect.collidepoint(event.pos):
+                    zoom = (self.z + 1, self.z - 1, self.initial_zoom)[index]
+                    if index == 2:
+                        self.selected = None
+                    break
+            else:
+                target = next((key for rect, key in reversed(self.hits)
+                               if rect.collidepoint(event.pos)), None)
+                self.selected = target if self.selected != target else None
+                return
+        else:
+            return
+        zoom = min(max(zoom, min(6, self.initial_zoom)), max(13, self.initial_zoom))
+        if zoom != self.z:
+            self.set_zoom(zoom)
 
     def text(self, value, x, y, size=21, color=WHITE, bold=False, right=False):
         img = font(round(size * self.scale), bold).render(str(value), True, color)
@@ -130,6 +184,9 @@ class Dashboard:
 
     def render(self, rows):
         s, screen = self.scale, self.screen
+        self.hits.clear()
+        if self.selected and not any(a["icao_hex"] == self.selected for a in rows or []):
+            self.selected = None
         screen.fill(DARK)
         screen.blit(self.base, (0, 0))
         screen.set_clip(self.base.get_rect())
@@ -150,6 +207,9 @@ class Dashboard:
             x, y = round(x) - self.left, round(y) - self.top
             if not (0 <= x < self.mw and 0 <= y < self.h):
                 continue
+            self.hits.append((pg.Rect(x-20, y-20, 40, 40), a["icao_hex"]))
+            if self.selected == a["icao_hex"]:
+                pg.draw.circle(screen, GREEN, (x, y), 22, 3)
             shape = [(0,-16),(3,-5),(15,3),(15,6),(3,3),(2,10),(6,13),(6,15),
                      (0,13),(-6,15),(-6,13),(-2,10),(-3,3),(-15,6),(-15,3),(-3,-5)]
             pg.draw.polygon(screen, GOLD, [pg.Vector2(p).rotate(a["heading"]) * s + (x, y) for p in shape])
@@ -157,12 +217,18 @@ class Dashboard:
             box.clamp_ip(self.base.get_rect())
             if box.collidelist(occupied) == -1:
                 occupied.append(box)
+                self.hits.append((box, a["icao_hex"]))
                 pg.draw.rect(screen, DARK, box, border_radius=5)
                 self.text(a["callsign"] or a["icao_hex"], box.x+5, box.y+13*s, 19, GOLD, True)
                 self.text(f'{a["altitude"]:,} ft', box.x+5, box.y+36*s, 18)
         self.text("© OpenStreetMap contributors", 15, self.h-20, 17)
+        for rect, symbol in zip(self.buttons, ("+", "-", "1:1")):
+            pg.draw.rect(screen, DARK, rect, border_radius=8)
+            pg.draw.rect(screen, GREEN, rect, 2, border_radius=8)
+            icon = font(20 if symbol == "1:1" else 32, True).render(symbol, True, WHITE)
+            screen.blit(icon, icon.get_rect(center=rect.center))
         if self.ready is False:
-            self.text(tr("hdmi.map"), 15, 30, 20, GOLD)
+            self.text(tr("hdmi.map"), 15, 90, 20, GOLD)
         screen.set_clip(None)
         x, end = self.mw + 26*s, self.w - 26*s
         self.text("FlightScnr", x, 55*s, 40, GREEN, True)
@@ -178,10 +244,15 @@ class Dashboard:
         if not rows:
             self.text(tr("hdmi.offline" if rows is None else "hdmi.empty"), x, 380*s, 23,
                       GOLD if rows is None else DIM)
-        for i, a in enumerate(rows or []):
+        ordered = sorted(rows or [], key=lambda a: a["icao_hex"] != self.selected)
+        for i, a in enumerate(ordered):
             y = (365 + 61*i)*s
             if y > self.h-70*s:
                 break
+            line = pg.Rect(self.mw, y-28*s, self.w-self.mw, 56*s)
+            self.hits.append((line, a["icao_hex"]))
+            if self.selected == a["icao_hex"]:
+                pg.draw.rect(screen, "#164e50", line)
             self.text(a["callsign"] or a["icao_hex"], x, y, 19, GOLD, True)
             self.text(f'{a["altitude"]} ft', x+215*s, y, 18, WHITE, False, True)
             self.text(f'{a["ground_speed"]} kt', x+310*s, y, 18, WHITE, False, True)
@@ -236,23 +307,16 @@ def main():
     pg.font.init()
     screen = pg.display.set_mode((0, 0), pg.FULLSCREEN)
     print("FlightScnr HDMI", screen.get_size(), flush=True)
+    pg.mouse.set_visible(True)
     boot(screen)
-    pg.mouse.set_visible(False)
     center = float(os.environ["HOME_LAT"]), float(os.environ["HOME_LON"])
     view = Dashboard(screen, center, os.getenv("HDMI_LABEL", ""))
-    queue = SimpleQueue()
-    threading.Thread(target=load_map, args=(view, queue), daemon=True).start()
     clock = pg.time.Clock()
     refresh = 0
     while True:
-        for _ in events():
-            pass
-        while not queue.empty():
-            pos, data = queue.get()
-            if data is None:
-                view.ready = pos
-            else:
-                view.base.blit(pg.image.frombytes(data, (256, 256), "RGB"), pos)
+        for event in events():
+            view.handle(event)
+        view.update_map()
         if time.monotonic() >= refresh:
             rows = tracks(FEED, center)
             refresh = time.monotonic() + 1

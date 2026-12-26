@@ -31,7 +31,7 @@ class HDMI(unittest.TestCase):
             payload = {"now": time.time(), "aircraft": []}
             feed.write_text(json.dumps(payload))
             self.assertEqual(hdmi.tracks(feed, center), [])
-            target = dict(lat=48.2, lon=2.3, flight="TEST123", track=45, alt_baro=8000, gs=210)
+            target = dict(hex="abcd01", lat=48.2, lon=2.3, flight="TEST123", track=45, alt_baro=8000, gs=210)
             payload["aircraft"] = [target, dict(target, seen_pos=90), {"hex": "abc123"}]
             feed.write_text(json.dumps(payload))
             rows = hdmi.tracks(feed, center)
@@ -45,6 +45,20 @@ class HDMI(unittest.TestCase):
                 for state in (None, [], rows):
                     view.render(state)
                 self.assertEqual(screen.get_at((round(x)-view.left, round(y)-view.top)), pg.Color(hdmi.GOLD))
+                click = pg.event.Event(pg.MOUSEBUTTONDOWN, button=1,
+                                       pos=(round(x)-view.left, round(y)-view.top))
+                view.handle(click)
+                self.assertEqual(view.selected, "ABCD01")
+                view.render(rows)
+                view.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=view.hits[-1][0].center))
+                self.assertIsNone(view.selected)
+                view.handle(pg.event.Event(pg.MOUSEWHEEL, y=1))
+                self.assertEqual(view.z, view.initial_zoom + 1)
+                view.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=3))
+                self.assertEqual(view.z, view.initial_zoom)
+                for button, delta in zip(view.buttons, (1, 0, 0)):
+                    view.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=button.center))
+                    self.assertEqual(view.z, view.initial_zoom + delta)
             payload["now"] -= 60
             feed.write_text(json.dumps(payload))
             self.assertIsNone(hdmi.tracks(feed, center))

@@ -36,6 +36,11 @@ the current desktop mode. Select 1920 x 1080 on a Full HD monitor.
 Click the checkbox and ACCEPT on the device to remember the warning.
 It remains visible for eight seconds on subsequent starts. Escape exits.
 
+Use the mouse wheel or + and - to zoom around the configured radar center.
+Right-click or press 1:1 to restore the starting zoom and clear selection.
+Click an aircraft, its label or a traffic row to highlight it and pin its row
+to the top. Click again or click empty map space to clear the selection.
+
 Set AIRCRAFT_JSON to override /run/dump1090-fa/aircraft.json. A feed older
 than 15 seconds is marked offline. Check the system clock if this persists.
 Set MAP_ZOOM to change the initial zoom (default 9). Only visible tiles are
