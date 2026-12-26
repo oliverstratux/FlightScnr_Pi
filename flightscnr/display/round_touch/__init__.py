@@ -9,6 +9,12 @@
 
 """Round touch display package."""
 
-from display.round_touch.app import RoundTouchDisplay
-
 __all__ = ["RoundTouchDisplay"]
+
+
+def __getattr__(name):
+    # HDMI only needs drawing helpers, not the cloud clients in the full app.
+    if name == "RoundTouchDisplay":
+        from display.round_touch.app import RoundTouchDisplay
+        return RoundTouchDisplay
+    raise AttributeError(name)

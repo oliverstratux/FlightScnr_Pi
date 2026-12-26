@@ -1,4 +1,11 @@
 {
+  "hdmi.traffic": "Local traffic",
+  "hdmi.empty": "No recent position",
+  "hdmi.offline": "Feed offline",
+  "hdmi.map": "Map unavailable",
+  "hdmi.range": "Range",
+  "hdmi.altitude": "Altitude",
+  "hdmi.speed": "Speed",
   "location.mode.title": "Location source",
   "location.mode.manual": "Manual",
   "location.mode.wifi": "Wi-Fi automatic",

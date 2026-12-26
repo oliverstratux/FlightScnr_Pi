@@ -59,3 +59,5 @@ flightscnr/assets/aircraft/icons/.installed
 flightscnr/assets/weather/png/.installed
 # Local Pi settings persisted at runtime
 round_touch_settings.json
+
+/receiver.env

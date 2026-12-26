@@ -1,5 +1,14 @@
 # FlightScnr Pi
 
+## HDMI receiver edition
+
+This branch adds a lightweight [rectangular ADS-B dashboard](docs/hdmi.md)
+to [FlightScnr Pi by Yash Mulgaonkar](https://github.com/yashmulgaonkar/FlightScnr_Pi)
+under CC BY-NC-SA 4.0. It uses a local dump1090-fa feed and a full-width
+layout for 1920 x 1080 or the desktop's native landscape resolution.
+
+## Original round display
+
 A round **4″ or 7″ touch display** flight and marine tracker for Raspberry Pi. Dark radar UI, animated sweep, map tiles, gesture navigation, LiveATC audio, and a local **web portal** for setup — no SSH required for day-to-day use. Modeled after [FlightScnr](https://github.com/yashmulgaonkar/FlightScnr).
 
 **Display:** [Waveshare 4inch DSI LCD (C)](https://www.waveshare.com/4inch-dsi-lcd-c.htm?&aff_id=108718) (720×720) and the newer [4-DSI-TOUCH-C](https://www.waveshare.com/4-dsi-touch-c.htm?&aff_id=108718) (same resolution; different bezel, fits the same housing). The new panel needs a different firmware overlay or it stays black — see [Quick install](#quick-install) and [#207](https://github.com/yashmulgaonkar/FlightScnr_Pi/issues/207). On **4-DSI-TOUCH-C**, the display **power cable is mandatory** (do not rely on DSI power alone). For a bigger screen, the round [Waveshare 7inch 1080×1080 LCD](https://www.waveshare.com/7inch-1080x1080-lcd.htm?&aff_id=108718) (HDMI) is also supported — see [Quick install](#quick-install).

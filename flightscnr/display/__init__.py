@@ -9,6 +9,12 @@
 
 """Round touch display (720×720 FlightScnr UI)."""
 
-from display.round_touch.app import RoundTouchDisplay as Display
-
 __all__ = ["Display"]
+
+
+def __getattr__(name):
+    # HDMI only needs drawing helpers, not the cloud clients in the full app.
+    if name == "Display":
+        from display.round_touch.app import RoundTouchDisplay
+        return RoundTouchDisplay
+    raise AttributeError(name)
