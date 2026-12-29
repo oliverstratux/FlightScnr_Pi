@@ -14,10 +14,34 @@ A picker stays on its own list. On either map the wheel changes the zoom.
 Choose Radar for the native interactive display with a rectangular basemap
 and a horizontal row of weather, time and audio controls. On wide displays
 the map extends beyond the central sweep area. Choose Local map for the
-rectangular dump1090-fa view. That map runs at 5 fps and reads positions
-once per second. It uses its own zoom and map style. The native radar uses
+rectangular dump1090-fa view. That map targets two frames per second and
+reads positions once per second. It uses its own zoom and map style. The native radar uses
 the original provider and layer settings. The two views can show different
 traffic. Neither reads raw FLARM packets.
+
+Both views use the original radar's horizontal weather, clock and audio bar.
+The local view alone adds a straight status strip along the bottom. A dash
+means the value is unavailable. The display reads data without claiming the
+radio or adjusting the receiver's gain, bandwidth or sampling rate.
+
+* **Pi / SDR** — the first temperature comes from the Pi's thermal zone.
+  CPU is aggregate busy time across cores. An SDR temperature requires a
+  separate sensor. Set `SDR_TEMP_MILLIDEGREES_PATH` only for a sensor
+  measuring the dongle, with an integer reading in millidegrees Celsius.
+* **ADS-B** — messages per second from changes in dump1090's cumulative
+  message count between two fresh samples. Includes decoded Mode S traffic.
+  The rate resets on counter rollback and is hidden when the feed is stale.
+* **GPS** — local gpsd, visible and used satellites, fix mode and age of
+  the receiver timestamp. A timestamp older than 15 s is marked stale.
+  No position is stored. Configured map coordinates cannot supply a GPS fix.
+* **Internal voltages** — VC4 core, SDRAM core, memory input/output and
+  physical interface (PHY), from [vcgencmd](https://www.raspberrypi.com/documentation/computers/os.html#vcgencmd).
+  None measures the USB input. The Pi 3 supplies under-voltage flags for
+  the current sample and since boot, not a numeric 5 V input reading.
+* Sampling runs off the drawing thread. The local view targets one frame
+  per second at 75 °C or above, or on active firmware warnings. This is a
+  display policy, not a hardware safety limit. Idle blanking suspends the
+  regular animation loop. Radio services keep their own schedules.
 
 The portal listens on port 8099 on all interfaces. Use it on a trusted LAN.
 Provider-specific features still require the appropriate accounts. Audio

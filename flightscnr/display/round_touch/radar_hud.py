@@ -493,20 +493,29 @@ def _geometry(wx: dict | None = None) -> dict:
                 y += icon_h + (gap if has_temp else 0)
             if has_temp:
                 temp_c = (cx_w + temp_dx, y + temp_h // 2)
-    hdmi = os.environ.get("FLIGHTSCNR_HDMI") == "1"
+    hdmi = flat_bar_enabled()
     if hdmi:
-        # Keep icon hit boxes and the volume popover in the same coordinates
-        # as the top bar. The cluster widths allow for 12/24 hour formats.
+        # Both HDMI radars use this one straight bar and the same hit boxes.
+        # Do not let the round panel's arc length change control sizes.
+        icon_px = int(band * .46)
         y = band // 2
         pieces = [("wx_icon", wx_icon_w), ("temp", temp_w), ("wind", wind_w),
                   ("aqi", aqi_w), ("floor", floor_w), ("home", icon_px),
                   ("clock", clock_w)] + [(name, icon_px) for name in right_names]
         pieces = [(name, width) for name, width in pieces if width]
-        gap = (theme.SIZE - sum(width for _, width in pieces)) / (len(pieces) + 1)
-        x = gap
-        for name, width in pieces:
-            centers[name] = (round(x + width / 2), y)
-            x += width + gap
+        # Centre the clock unless one side needs extra room (e.g. AutoFloor).
+        clock_index = next(i for i, item in enumerate(pieces) if item[0] == "clock")
+        before, after = pieces[:clock_index], pieces[clock_index+1:]
+        def needed(group):
+            return sum(w for _, w in group) + theme.s(2)*(len(group)+1)
+        start = min(max(cx - clock_w/2, needed(before)), theme.SIZE-clock_w-needed(after))
+        centers["clock"] = (round(start+clock_w/2), y)
+        for group, left, right in ((before, 0, start), (after, start+clock_w, theme.SIZE)):
+            gap = (right - left - sum(w for _, w in group)) / (len(group)+1)
+            x = left + gap
+            for name, width in group:
+                centers[name] = (round(x+width/2), y)
+                x += width + gap
         wx_icon_c = centers.get("wx_icon", (0, y))
         temp_c = centers.get("temp", (0, y))
         weather_c = wx_icon_c if has_wx_icon else temp_c
@@ -610,6 +619,10 @@ def _geometry(wx: dict | None = None) -> dict:
         "has_floor": has_floor,
         "base_centers": base,
     }
+
+
+def flat_bar_enabled() -> bool:
+    return os.environ.get("FLIGHTSCNR_HDMI") == "1"
 
 
 def _fill_alpha() -> int:
@@ -1224,7 +1237,7 @@ def draw_hud(
         _slider_track = pygame.Rect(0, 0, 0, 0)
         return
 
-    wx = _wx_snapshot() if draw_pill else None
+    wx = _wx_snapshot() if draw_pill or flat_bar_enabled() else None
     g = _geometry(wx)
     alpha = _fill_alpha()
     _refresh_hit_targets(g)
@@ -1596,7 +1609,7 @@ def reserved_arc() -> tuple[float, float, int, int] | None:
     couple of seconds because the width follows live content (AQI, AutoFloor).
     """
     global _arc_cache
-    if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+    if flat_bar_enabled():
         return None
     now = time.monotonic()
     ts, cached = _arc_cache
@@ -1646,6 +1659,7 @@ def _overlay_signature() -> tuple:
         playing = False
     return (
         theme.SIZE,
+        flat_bar_enabled(),
         minute_key(),
         settings.display_language(),
         settings.radar_hud_enabled(),

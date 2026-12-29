@@ -7948,11 +7948,14 @@ class RoundTouchDisplay:
                         self._safe_draw()
                         self._last_static_draw = now
                     time.sleep(0.05)
+                elif self._landscape and self._idle_dark and not self._alarm_overlay_active():
+                    # Keep input, alerts, polling and clocks alive without painting a dark panel.
+                    time.sleep(.08)
                 elif self._landscape and self._landscape.showing_map(self):
-                    if now - self._last_radar_draw >= .2:
-                        self._safe_draw()
+                    if now - self._last_radar_draw >= self._landscape.dashboard.interval:
                         self._last_radar_draw = now
-                    time.sleep(.025)
+                        self._safe_draw()
+                    time.sleep(.04)
                 elif self.screen == SCREEN_RADAR:
                     radar.tick_sweep()
                     # Keep radar cadence even when the sweep beam is hidden so

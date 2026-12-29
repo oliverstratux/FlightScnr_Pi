@@ -32,6 +32,7 @@ from display.round_touch import disclaimer_acceptance, theme
 from display.round_touch.screens import disclaimer
 from i18n import activate, tr
 from utilities.dump1090_client import _to_entry, _haversine_nm
+from receiver_status import Monitor
 
 FEED = Path(os.getenv("AIRCRAFT_JSON", "/run/dump1090-fa/aircraft.json"))
 GREEN = "#5affb2"
@@ -47,11 +48,16 @@ def project(lat, lon, zoom):
     return (lon + 180) / 360 * world, (1 - y) / 2 * world
 
 
-def tracks(path, center):
+def tracks(path, center, monitor=None):
     try:
         feed = json.loads(path.read_bytes())
         if abs(time.time() - float(feed["now"])) > 15:
             return None
+        if monitor is not None:
+            try:
+                monitor.messages(feed)
+            except (KeyError, ValueError, TypeError, OverflowError):
+                monitor.rate = None
         rows = []
         for raw in feed["aircraft"]:
             entry = _to_entry(raw, home_lat=center[0], home_lon=center[1],
@@ -117,12 +123,20 @@ class Dashboard:
         self.w, self.h = screen.get_size()
         self.scale = min(self.w / 1560, self.h / 1080)
         self.mw = self.w - int(460 * self.scale)
-        self.cx, self.cy = self.mw // 2, self.h // 2
+        self.bottom = self.h - max(104, round(138 * self.scale))
+        self.hud_h = round(min(self.h, self.w * .80, self.mw) * 34 / theme.REF_SIZE)
+        self.map_rect = pg.Rect(0, self.hud_h, self.mw, self.bottom-self.hud_h)
+        self.cx, self.cy = self.map_rect.center
+        self.monitor = Monitor()
+        self.health = {}
+        self.interval = .4
+        self.hud_rect = pg.Rect(0, 0, 0, 0)
+        self.hud_refresh = 0
         self.z = int(os.getenv("MAP_ZOOM", "9"))
         self.initial_zoom = self.z
         self.selected = None
         self.hits = []
-        self.buttons = [pg.Rect(16 + i * 58, 16, 50, 50) for i in range(3)]
+        self.buttons = [pg.Rect(16 + i * 58, self.hud_h + 12, 50, 50) for i in range(3)]
         self.stop = threading.Event()
         self.set_zoom(self.z)
 
@@ -182,6 +196,102 @@ class Dashboard:
             rect.right = x
         self.screen.blit(img, rect)
 
+    def draw_top(self):
+        """Use the native radar overlay, including its volume controls."""
+        from display.round_touch import radar_hud, settings
+        if not radar_hud.flat_bar_enabled() or not settings.radar_hud_enabled():
+            self.hud_rect.width = 0
+            return
+        now = time.monotonic()
+        if now >= self.hud_refresh:
+            radar_hud.rebuild_overlay()
+            self.hud_refresh = now + 1
+        overlay, generation = radar_hud.overlay_snapshot()
+        if overlay is None:
+            return
+        band = theme.s(34)
+        width = min(theme.SIZE, self.mw)
+        self.hud_rect = pg.Rect((self.mw-width)//2, 0, width, self.hud_h)
+        if generation != getattr(self, "_hud_gen", None):
+            strip = overlay.subsurface((0, 0, theme.SIZE, band))
+            self._strip = pg.transform.smoothscale(strip, self.hud_rect.size)
+            self._hud_gen = generation
+            self._edge = pg.Surface((max(1, self.mw-self.hud_rect.right), self.hud_h), pg.SRCALPHA)
+            self._edge.fill(radar_hud._hud_chrome()[1])
+        self.screen.blit(self._strip, self.hud_rect)
+        if self.hud_rect.x:
+            self.screen.blit(self._edge, (0, 0))
+            self.screen.blit(self._edge, (self.hud_rect.right, 0))
+        if radar_hud.volume_popover_open():
+            pop = pg.Surface((theme.SIZE, theme.s(116)), pg.SRCALPHA)
+            radar_hud.draw_hud(pop, draw_pill=False)
+            self.screen.blit(pg.transform.smoothscale(pop, (width, round(pop.get_height()*width/theme.SIZE))),
+                             self.hud_rect.topleft)
+
+    def draw_status(self, online):
+        from i18n import active_catalog
+        fr = active_catalog().effective_language.startswith("fr")
+        data = self.health
+        h = self.h - self.bottom
+        self.screen.fill("#071923", (0, self.bottom, self.w, h))
+        pg.draw.line(self.screen, "#418886", (0, self.bottom), (self.w, self.bottom), 2)
+
+        def cell(left, right, head, value, note, extra, color=WHITE, size=.23):
+            x, end = round(self.w*left), round(self.w*right)
+            pad = round(self.w*.011)
+            if x:
+                pg.draw.line(self.screen, "#274450", (x, self.bottom+12), (x, self.h-12))
+            for label, y, ratio, ink, bold in (
+                (head, .16, .135, DIM, True), (value, .40, size, color, True),
+                (note, .66, .15, WHITE, False), (extra, .85, .14, DIM, False),
+            ):
+                px = round(h*ratio)
+                while px > 10 and font(px, bold).size(label)[0] > end-x-2*pad:
+                    px -= 1
+                img = font(px, bold).render(label, True, ink)
+                self.screen.blit(img, img.get_rect(midleft=(x+pad, self.bottom+round(h*y))))
+
+        def val(key, fmt, unit):
+            v = data.get(key)
+            return "—" if v is None else format(v, fmt)+unit
+
+        def flag(key):
+            if data.get(key) is None:
+                return "—"
+            return (("Oui" if fr else "Yes") if data[key] else ("Non" if fr else "No"))
+
+        red = "#ff8172"
+        temp = data.get("temp") or 0
+        hot = temp >= 75 or data.get("thermal")
+        self.interval = 1 if hot or data.get("low") or data.get("throttled") else .5
+        cell(0, .155, "RASPBERRY PI · SoC", val("temp", ".1f", " °C"),
+             "CPU  "+val("cpu", ".0f", " %"), "SDR  "+val("sdr", ".1f", " °C"),
+             red if hot else GOLD if temp >= 65 else GREEN, .29)
+        rate = self.monitor.rate if online else None
+        cell(.155, .30, "ADS-B · 1090 MHz", "—" if rate is None else f"{rate:.1f} msg/s",
+             "dump1090-fa", ("Flux actif" if fr else "Live") if online else
+             ("Hors ligne" if fr else "Offline"), GREEN if online else GOLD)
+        stamp = data.get("stamp")
+        age = int(time.time()-stamp) if stamp else None
+        fix = {1: "Sans fix" if fr else "No fix", 2: "Fix 2D", 3: "Fix 3D"}.get(data.get("mode"), "—")
+        if age is not None and (age > 15 or age < -2):
+            fix = "Périmé" if fr else "Stale"
+        freshness = "—" if age is None or age < -2 else f"{max(age,0)} s"
+        cell(.30, .49, "GPS · gpsd", fix,
+             ("Visibles " if fr else "Visible ")+val("visible", "", "")+
+             ("  /  utilisés " if fr else "  /  used ")+val("used", "", ""),
+             ("Âge  " if fr else "Age  ")+freshness)
+        cell(.49, .785, "TENSIONS INTERNES" if fr else "INTERNAL VOLTAGES",
+             ("Cœur VC4  " if fr else "VC4 core  ")+val("core", ".4f", " V"),
+             ("RAM cœur  " if fr else "RAM core  ")+val("sdram_c", ".4f", " V"),
+             ("E/S  " if fr else "I/O  ")+val("sdram_i", ".4f", " V")+"    PHY  "+val("sdram_p", ".4f", " V"),
+             WHITE, .18)
+        cell(.785, 1, "SOUS-TENSION" if fr else "UNDERVOLTAGE",
+             ("Actuelle  " if fr else "Now  ")+flag("low"),
+             ("Depuis démarrage  " if fr else "Since boot  ")+flag("history"),
+             "Entrée 5 V non mesurée" if fr else "5 V input unmeasured",
+             red if data.get("low") else GOLD if data.get("history") else WHITE, .19)
+
     def render(self, rows):
         s, screen = self.scale, self.screen
         self.hits.clear()
@@ -189,11 +299,11 @@ class Dashboard:
             self.selected = None
         screen.fill(DARK)
         screen.blit(self.base, (0, 0))
-        screen.set_clip(self.base.get_rect())
+        screen.set_clip(self.map_rect)
         px = 256 * 2**self.z / (21600 * math.cos(math.radians(self.center[0])))
         for nm in (10, 20, 40, 80, 160):
             r = round(px * nm)
-            if 55 < r < self.cy - 30:
+            if 55 < r < self.map_rect.height // 2 - 30:
                 pg.draw.circle(screen, "#478a83", (self.cx, self.cy), r, 1)
                 self.text(f"{nm} NM", self.cx + 8, self.cy - r + 14, 17, GREEN)
         angle = time.monotonic() * math.tau / 12
@@ -205,7 +315,7 @@ class Dashboard:
         for a in rows or []:
             x, y = project(a["plane_latitude"], a["plane_longitude"], self.z)
             x, y = round(x) - self.left, round(y) - self.top
-            if not (0 <= x < self.mw and 0 <= y < self.h):
+            if not self.map_rect.collidepoint(x, y):
                 continue
             self.hits.append((pg.Rect(x-20, y-20, 40, 40), a["icao_hex"]))
             if self.selected == a["icao_hex"]:
@@ -214,40 +324,38 @@ class Dashboard:
                      (0,13),(-6,15),(-6,13),(-2,10),(-3,3),(-15,6),(-15,3),(-3,-5)]
             pg.draw.polygon(screen, GOLD, [pg.Vector2(p).rotate(a["heading"]) * s + (x, y) for p in shape])
             box = pg.Rect(x + 18*s, y - 25*s, 140*s, 50*s)
-            box.clamp_ip(self.base.get_rect())
+            box.clamp_ip(self.map_rect)
             if box.collidelist(occupied) == -1:
                 occupied.append(box)
                 self.hits.append((box, a["icao_hex"]))
                 pg.draw.rect(screen, DARK, box, border_radius=5)
                 self.text(a["callsign"] or a["icao_hex"], box.x+5, box.y+13*s, 19, GOLD, True)
                 self.text(f'{a["altitude"]:,} ft', box.x+5, box.y+36*s, 18)
-        self.text("© OpenStreetMap contributors", 15, self.h-20, 17)
+        self.text("© OpenStreetMap contributors", 15, self.bottom-17, 17)
         for rect, symbol in zip(self.buttons, ("+", "-", "1:1")):
             pg.draw.rect(screen, DARK, rect, border_radius=8)
             pg.draw.rect(screen, GREEN, rect, 2, border_radius=8)
             icon = font(20 if symbol == "1:1" else 32, True).render(symbol, True, WHITE)
             screen.blit(icon, icon.get_rect(center=rect.center))
         if self.ready is False:
-            self.text(tr("hdmi.map"), 15, 90, 20, GOLD)
+            self.text(tr("hdmi.map"), 15, self.hud_h + 82, 20, GOLD)
         screen.set_clip(None)
         x, end = self.mw + 26*s, self.w - 26*s
         self.text("FlightScnr", x, 55*s, 40, GREEN, True)
         self.text("ADS-B", end, 55*s, 22, DIM, True, True)
-        self.text(time.strftime("%H:%M:%S"), x, 138*s, 61, WHITE, True)
-        self.text("1090 MHz", end, 144*s, 21, DIM, False, True)
-        pg.draw.line(screen, "#254454", (x, 205*s), (end, 205*s))
-        self.text(tr("hdmi.traffic"), x, 255*s, 29, WHITE, True)
-        self.text(len(rows) if rows is not None else "—", end, 255*s, 31, GREEN, True, True)
+        pg.draw.line(screen, "#254454", (x, 98*s), (end, 98*s))
+        self.text(tr("hdmi.traffic"), x, 144*s, 29, WHITE, True)
+        self.text(len(rows) if rows is not None else "—", end, 144*s, 31, GREEN, True, True)
         for key, offset in [("altitude", 215), ("speed", 310), ("range", 408)]:
-            self.text(tr("hdmi."+key), x+offset*s, 312*s, 16, DIM, False, True)
-        self.text("ICAO", x, 312*s, 16, DIM)
+            self.text(tr("hdmi."+key), x+offset*s, 196*s, 16, DIM, False, True)
+        self.text("ICAO", x, 196*s, 16, DIM)
         if not rows:
-            self.text(tr("hdmi.offline" if rows is None else "hdmi.empty"), x, 380*s, 23,
+            self.text(tr("hdmi.offline" if rows is None else "hdmi.empty"), x, 250*s, 23,
                       GOLD if rows is None else DIM)
         ordered = sorted(rows or [], key=lambda a: a["icao_hex"] != self.selected)
         for i, a in enumerate(ordered):
-            y = (365 + 61*i)*s
-            if y > getattr(self, "list_bottom", self.h-70*s):
+            y = (246 + 55*i)*s
+            if y > getattr(self, "list_bottom", self.bottom-70*s):
                 break
             line = pg.Rect(self.mw, y-28*s, self.w-self.mw, 56*s)
             self.hits.append((line, a["icao_hex"]))
@@ -257,8 +365,10 @@ class Dashboard:
             self.text(f'{a["altitude"]} ft', x+215*s, y, 18, WHITE, False, True)
             self.text(f'{a["ground_speed"]} kt', x+310*s, y, 18, WHITE, False, True)
             self.text(f'{a["nm"]:.0f} NM', end, y, 18, GREEN, False, True)
-        self.text("dump1090-fa", x, self.h-35*s, 20, DIM)
-        pg.draw.circle(screen, GOLD if rows is None else GREEN, (end, self.h-35*s), 6)
+        self.text("dump1090-fa   ·   1090 MHz", x, self.bottom-30*s, 19, DIM)
+        pg.draw.circle(screen, GOLD if rows is None else GREEN, (end, self.bottom-30*s), 6)
+        self.draw_top()
+        self.draw_status(rows is not None)
 
 
 class Landscape:
@@ -291,7 +401,7 @@ class Landscape:
         start = self.dashboard.mw if local else (self.radar_width if radar else self.side)
         cell = (w - start - 24) // 2
         step = min(60, h // 16) if local else min(82, h // 9)
-        top = h - 6 * step - 64 if local else (h - 6 * step) // 2
+        top = self.dashboard.bottom - 6 * step - round(58*self.dashboard.scale) if local else (h - 6 * step) // 2
         return [(page, pg.Rect(start + 12 + i % 2 * cell, top + i // 2 * step,
                                cell - 5, step - 7)) for i, page in enumerate(self.pages)]
 
@@ -329,7 +439,8 @@ class Landscape:
             view = self.dashboard
             view.update_map()
             if time.monotonic() >= self.refresh:
-                self.rows = tracks(FEED, view.center)
+                self.rows = tracks(FEED, view.center, view.monitor)
+                view.health = view.monitor.sample()
                 self.refresh = time.monotonic() + 1
             view.render(self.rows)
         else:
@@ -359,6 +470,13 @@ class Landscape:
         if event.type == pg.MOUSEBUTTONUP and self.pressed:
             self.pressed = False
             return True
+        if event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEWHEEL):
+            dark = getattr(app, "_idle_dark", False) is True
+            app._note_idle_touch()
+            if dark:
+                self.pressed = event.type == pg.MOUSEBUTTONDOWN
+                app._idle_wake_swallow = False
+                return True
         local = self.showing_map(app)
         radar = app.screen == "radar" and not local
         if not self.enabled(app):
@@ -388,9 +506,27 @@ class Landscape:
             event.pos = (event.pos[0] - self.margin, event.pos[1])
         if local and event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP,
                                     pg.MOUSEMOTION, pg.MOUSEWHEEL):
+            if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+                from display.round_touch import radar_hud
+                view = self.dashboard
+                if view.hud_rect.width and (view.hud_rect.collidepoint(event.pos)
+                                            or radar_hud.volume_popover_open()):
+                    x = round((event.pos[0]-view.hud_rect.x)*theme.SIZE/view.hud_rect.width)
+                    y = round(event.pos[1]*theme.SIZE/view.hud_rect.width)
+                    action = radar_hud.handle_tap(x, y)
+                    if action == "slider":
+                        app._apply_radar_hud_volume(x, persist=True)
+                    elif action == "home":
+                        self.local = False
+                        app._open_favourite_tile_from_hud()
+                    self.pressed = True
+                    app._note_activity()
+                    app._safe_draw()
+                    return True
             self.dashboard.handle(event)
             if event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEWHEEL):
                 app._note_activity()
+                app._last_radar_draw = 0
             return True
         return False
 
@@ -436,6 +572,7 @@ def boot(screen):
 
 
 def main():
+    os.environ["FLIGHTSCNR_HDMI"] = "1"
     activate(os.getenv("HDMI_LANGUAGE", "system"))
     pg.display.init()
     pg.font.init()
@@ -452,11 +589,12 @@ def main():
             view.handle(event)
         view.update_map()
         if time.monotonic() >= refresh:
-            rows = tracks(FEED, center)
+            rows = tracks(FEED, center, view.monitor)
+            view.health = view.monitor.sample()
             refresh = time.monotonic() + 1
         view.render(rows)
         pg.display.flip()
-        clock.tick(5)
+        clock.tick(2 if view.interval < 1 else 1)
 
 
 if __name__ == "__main__":
