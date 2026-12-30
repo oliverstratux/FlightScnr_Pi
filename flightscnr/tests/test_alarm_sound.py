@@ -260,8 +260,8 @@ class LofiBedStepsAsideTests(unittest.TestCase):
     def test_bed_stops_while_the_alarm_plays_lofi(self):
         self.assertFalse(self._app_tick(atc_playing=True, alarm_lofi=True))
 
-    def test_bed_stays_off_without_atc(self):
-        self.assertFalse(self._app_tick(atc_playing=False, alarm_lofi=False))
+    def test_bed_runs_without_atc(self):
+        self.assertTrue(self._app_tick(atc_playing=False, alarm_lofi=False))
 
 
 class EditorSoundTests(unittest.TestCase):

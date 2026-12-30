@@ -3953,13 +3953,7 @@ class RoundTouchDisplay:
         if channel == "atc":
             self._toggle_radar_hud_atc()
         elif channel == "lofi":
-            # LoFi cannot arm without ATC power — toast instead of a stuck "on".
-            if not settings.atc_enabled():
-                if settings.lofi_enabled():
-                    settings.set_lofi_enabled(False)
-                radar.show_location_toast(tr("lofi.plays_under_atc"))
-            else:
-                settings.toggle_hud_channel_mute("lofi")
+            settings.toggle_hud_channel_mute("lofi")
         else:
             settings.toggle_hud_channel_mute(channel)
             if channel == "speaker":

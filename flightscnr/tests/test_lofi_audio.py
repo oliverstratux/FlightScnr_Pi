@@ -280,6 +280,16 @@ class TestSettings:
 
 
 class TestGating:
+    def test_lofi_is_independent_of_atc(self, monkeypatch):
+        monkeypatch.setattr(settings, "_save", lambda state: None)
+        monkeypatch.setattr(settings, "_rmw_save", lambda updates: settings._state.update(updates))
+        monkeypatch.setattr(settings, "_state", dict(settings._state, atc_enabled=False, lofi_enabled=False))
+        settings.set_lofi_enabled(True)
+        assert settings.lofi_enabled()
+        settings.set_atc_enabled(True)
+        settings.set_atc_enabled(False)
+        assert settings.lofi_enabled()
+
     def test_plays_only_with_atc(self, monkeypatch):
         events = []
         monkeypatch.setattr(

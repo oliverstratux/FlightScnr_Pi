@@ -55,15 +55,15 @@ _RAIN_MIN_PCT = 20          # show a day's rain chance from this value up
 
 # Neutral greys, except the trend lines; the weather, sun and alarm glyphs keep
 # their own colours.
-_BG_TOP = (36, 36, 38)           # behind the header
-_BG_MID = (14, 14, 15)           # between the cards
+_BG_TOP = (17, 17, 19)           # uniform background
+_BG_MID = (17, 17, 19)
 _RIM = (6, 6, 6)                 # dark ring just inside the bezel
-_CARD_TOP = (58, 58, 60, 245)    # conditions card, top
-_CARD_BOTTOM = (46, 46, 48, 245) # conditions card, bottom
-_TREND_TOP = (30, 30, 32, 245)   # trend card
-_TREND_BOTTOM = (30, 30, 32, 245)
+_CARD_TOP = (17, 17, 19, 255)    # conditions card, top
+_CARD_BOTTOM = (17, 17, 19, 255) # conditions card, bottom
+_TREND_TOP = (17, 17, 19, 255)   # trend card
+_TREND_BOTTOM = (17, 17, 19, 255)
 _CARD_EDGE = (220, 220, 220, 34)
-_PILL_FILL = (48, 48, 50, 245)
+_PILL_FILL = (25, 25, 27, 245)
 _TIME = (226, 226, 228)
 _TIME_GLOW = (200, 200, 204)
 _TEMP = (244, 244, 246)
@@ -247,7 +247,7 @@ def _background(size: int) -> pygame.Surface:
     return out
 
 
-_VIGNETTE_ALPHA = 120    # darkness at the rim (0-255)
+_VIGNETTE_ALPHA = 0      # keep the screen background uniform
 _VIGNETTE_REACH = 0.18   # fraction of the radius it fades over
 
 
@@ -272,7 +272,7 @@ def _vignette(size: int) -> pygame.Surface:
 
 
 _CARD_RADIUS = 16.0     # corner fillet, reference units
-_CARD_RIM_GAP = 8.0     # even gap between a card's curved sides and the rim
+_CARD_RIM_GAP = 0.0     # cards reach the visible rim
 
 
 def _rim_card_outline(top: float, bottom: float) -> list[tuple[float, float]]:
@@ -532,11 +532,11 @@ def _is_night(wx: dict) -> bool:
 
 # --- sections ---------------------------------------------------------------------
 
-_TIME_SIZE = 40.0        # digits, reference units (shrinks to fit between the buttons)
+_TIME_SIZE = 43.0        # digits, reference units (shrinks to fit between the buttons)
 _AMPM_RATIO = 0.36       # AM/PM size relative to the digits (shares their baseline)
-_TIME_INK_Y = 37.0       # vertical centre of the digits' ink
-_DATE_Y = 65.0
-_HEADER_BUTTON_Y = 50.0
+_TIME_INK_Y = 337.0       # vertical centre of the digits' ink
+_DATE_Y = 366.0
+_HEADER_BUTTON_Y = 337.0
 _POWER_SIZE = 27.0
 _BELL_SIZE = 16.0
 _HEADER_GAP = 7.0        # time block to each button
@@ -640,19 +640,19 @@ def _draw_header(surf) -> None:
 def _draw_current(surf, wx: dict) -> None:
     today, _ = _split_days(wx)
 
-    _text(surf, _city_title(), 11.5, _CITY, weight="semibold", spacing=1.1,
-          max_w=250, center=(195, 92))
+    _text(surf, _city_title(), 17.25, _CITY, weight="semibold", spacing=1.1,
+          max_w=250, center=(195, 28))
 
     unit = wx.get("unit") or "C"
     temp = wx.get("temp")
     temp_txt = f"{int(round(temp))}°{unit}" if temp is not None else "—"
-    temp_font = _font(46, "semibold")
+    temp_font = _font(32, "semibold")
     temp_img = temp_font.render(temp_txt, True, _TEMP)
-    icon_ref = 44
-    gap = 12
+    icon_ref = 32
+    gap = 9
     row_w = icon_ref + gap + temp_img.get_width() / _u(1)
     left = 195 - row_w / 2
-    cy = 127
+    cy = 51
 
     code = wx.get("weather_code")
     if code is None and today:
@@ -664,7 +664,7 @@ def _draw_current(surf, wx: dict) -> None:
     _blit_center(surf, icon, icx, cy)
 
     # Centre the digits on their cap height, not the font's full line box.
-    cap_mid = (temp_font.get_ascent() - _u(46) * 0.35) / _u(1)
+    cap_mid = (temp_font.get_ascent() - _u(32) * 0.35) / _u(1)
     rect_t = temp_img.get_rect(midleft=_xy(left + icon_ref + gap, cy))
     rect_t.top = _xy(0, cy - cap_mid)[1]
     halo = _glow(temp_img, _TEMP_GLOW, 5, 70)
@@ -672,11 +672,12 @@ def _draw_current(surf, wx: dict) -> None:
     surf.blit(temp_img, rect_t)
 
     cond = wx.get("weather_label") or ""
-    if cond and cond != "—":
-        _text(surf, cond, 12, _TEXT, max_w=280, center=(195, 157))
+    summary = cond if cond and cond != "—" else ""
     if today and today.get("temp_max") is not None and today.get("temp_min") is not None:
-        _text(surf, f"H {_deg(today['temp_max'])}   L {_deg(today['temp_min'])}", 9.5, _SOFT,
-              center=(195, 172))
+        high_low = f"H {_deg(today['temp_max'])}   L {_deg(today['temp_min'])}"
+        summary = f"{summary}  ·  {high_low}" if summary else high_low
+    if summary:
+        _text(surf, summary, 9.5, _SOFT, max_w=300, center=(195, 72))
 
 
 def _draw_pills(surf, wx: dict) -> None:
@@ -705,7 +706,7 @@ def _draw_pills(surf, wx: dict) -> None:
         ws = widths(items)
     total = sum(ws) + gap * (len(ws) - 1)
     x = _xy(195, 0)[0] - total / 2
-    top = _xy(0, 200)[1] - h // 2
+    top = _xy(0, 91.4)[1] - h // 2
     for (lab, val), w in zip(items, ws):
         rect = pygame.Rect(int(x), top, w, h)
         surf.blit(_pill(rect.size), rect)
@@ -723,19 +724,19 @@ def _draw_pills(surf, wx: dict) -> None:
 def _draw_sun(surf, wx: dict) -> None:
     rise = _clock_time(wx.get("sunrise"), compact=True)
     sset = _clock_time(wx.get("sunset"), compact=True)
-    font = _font(11.5, "semibold")
-    for text, sunset, cx in ((rise, False, 159), (sset, True, 231)):
+    font = _font(9, "semibold")
+    for text, sunset, cx in ((rise, False, 110), (sset, True, 280)):
         if text != "—":
-            top = _xy(0, 227)[1] - weather_icons.sun_icon_size() // 2
+            top = _xy(0, 51)[1] - weather_icons.sun_icon_size() // 2
             weather_icons.draw_sun_group(surf, _xy(cx, 0)[0], top, text, sunset=sunset,
                                          font=font, color=_TEXT)
 
 
-_TREND_CARD = (243.0, 359.0)   # top, bottom of the trend card
+_TREND_CARD = (109.0, 304.0)   # top, bottom of the trend card
 _TREND_PAD = 4.0               # clearance between chart content and the card edge
 _GRID_OVERHANG = 13.0          # grid lines run this far past the first/last day
 _GRID_LABEL_GAP = 3.0          # grid line end to its degree label
-_DAY_Y = 347.0
+_DAY_Y = 121.0
 
 
 def _ink(text: str, size: float, weight: str = "medium") -> tuple[float, float, float, float]:
@@ -767,7 +768,7 @@ def _trend_step_x(days: list[dict], grid: list[int], ty) -> float:
     narrows toward its rounded bottom, so the low rows decide.
     """
     n = len(days)
-    default = 43.0 if n >= 4 else 60.0
+    default = 71.4 if n >= 4 else 81.6
     if n < 2:
         return default
     items = []
@@ -780,8 +781,8 @@ def _trend_step_x(days: list[dict], grid: list[int], ty) -> float:
         items.append(_ink_item(hi, 8.5, "semibold", 0, "midbottom", ty(d["temp_max"]) - 3))
         items.append(_ink_item(lo, 8.5, "semibold", 0, "midtop", ty(d["temp_min"]) + 3))
         items.append(_ink_item(_weekday(d), 9.5, "medium", 0, "center", _DAY_Y))
-        items.append(_ink_item(f"{hi} / {lo}", 7.5, "medium", 0, "center", 283))
-        items.append((8.0, 261.0, 277.0))            # weather icon
+        items.append(_ink_item(f"{hi} / {lo}", 8.5, "medium", 0, "center", 163))
+        items.append((18.0, 126.0, 162.0))           # weather icon
         items.append((3.0, ty(d["temp_min"]) - 3, ty(d["temp_min"]) + 3))   # markers
     half_span = default * (n - 1) / 2
     for reach, y0, y1 in items:
@@ -796,9 +797,6 @@ def _draw_trend(surf, wx: dict) -> None:
     if not days:
         return
     n = len(days)
-    _text(surf, tr("forecast.trend_title", count=n).upper(), 9.5, _SOFT, weight="semibold",
-          spacing=0.6, center=(195, 254))
-
     rainy = [d.get("precip_pct") is not None and d["precip_pct"] >= _RAIN_MIN_PCT
              for d in days]
 
@@ -806,8 +804,8 @@ def _draw_trend(surf, wx: dict) -> None:
     # day's high label would hit its rain %, push the plot top down.
     hi_all = max(d["temp_max"] for d in days)
     lo_all = min(d["temp_min"] for d in days)
-    plot_bottom = 327.0
-    plot_top = 302.0
+    plot_bottom = 285.0
+    plot_top = 191.0
     label_h = 9.0
     span = max(1.0, hi_all - lo_all)
 
@@ -815,7 +813,7 @@ def _draw_trend(surf, wx: dict) -> None:
         return plot_bottom - (plot_bottom - top) * (t - lo_all) / span
 
     for _ in range(12):
-        clash = any(ty(d["temp_max"], plot_top) - 2.5 - label_h < 297.5
+        clash = any(ty(d["temp_max"], plot_top) - 2.5 - label_h < 177.5
                     for d, wet in zip(days, rainy) if wet)
         if not clash or plot_bottom - plot_top <= 16:
             break
@@ -826,15 +824,19 @@ def _draw_trend(surf, wx: dict) -> None:
             if lo_all - step * 0.7 <= t <= hi_all]
 
     step_x = _trend_step_x(days, grid, lambda t: ty(t, plot_top))
-    xs = [195 + (i - (n - 1) / 2) * step_x for i in range(n)]
-    icon_size = _p(16)
+    # Keep the first day in place while using a little more room on the right.
+    extra_right = 4.0 if n > 1 else 0.0
+    step_x += extra_right / max(1, n - 1)
+    xs = [195 + extra_right / 2 + (i - (n - 1) / 2) * step_x for i in range(n)]
+    icon_size = _p(36)
     for x, d, wet in zip(xs, days, rainy):
-        _blit_center(surf, _icon(d.get("weather_code"), icon_size), x, 269)
-        _text(surf, f"{_deg(d['temp_max'])} / {_deg(d['temp_min'])}", 7.5, _SOFT,
-              center=(x, 283))
+        _text(surf, _weekday(d), 9.5, _TEXT, center=(x, _DAY_Y))
+        _blit_center(surf, _icon(d.get("weather_code"), icon_size), x, 144)
+        _text(surf, f"{_deg(d['temp_max'])} / {_deg(d['temp_min'])}", 8.5, _SOFT,
+              center=(x, 163))
         if wet:
-            _text(surf, f"{int(round(d['precip_pct']))}%", 7.5, _RAIN, weight="semibold",
-                  center=(x, 292.5))
+            _text(surf, f"{int(round(d['precip_pct']))}%", 8.5, _RAIN, weight="semibold",
+                  center=(x, 174))
 
     # --- chart shapes on a supersampled layer ---
     left, right = xs[0] - _GRID_OVERHANG, xs[-1] + _GRID_OVERHANG
@@ -883,15 +885,9 @@ def _draw_trend(surf, wx: dict) -> None:
         hy, lyy = ty(d["temp_max"], plot_top), ty(d["temp_min"], plot_top)
         _text(surf, _deg(d["temp_max"]), 8.5, _HI_LINE, weight="semibold", midbottom=(x, hy - 3))
         _text(surf, _deg(d["temp_min"]), 8.5, _LO_LINE, weight="semibold", midtop=(x, lyy + 3))
-        _text(surf, _weekday(d), 9.5, _TEXT, center=(x, _DAY_Y))
 
 
 def _draw_footer(surf, wx: dict) -> None:
-    from display.round_touch import weather_icons
-
-    # Data providers and the icon source (Tomorrow.io icons are CC BY 4.0), one line.
-    _text(surf, weather_icons.credit_names((wx or {}).get("sources")), 7.5, _MUTED,
-          max_w=170, center=(195, 369))
     # Page dots: this face | the analog faces (swipe left).
     for i, on in enumerate((True, False)):
         pygame.draw.circle(surf, _DOT_ON if on else _DOT_OFF, _xy(190 + i * 10, 381),
@@ -928,12 +924,20 @@ def _build(wx: dict | None) -> pygame.Surface:
         return surf
     # Card surfaces first, then the rim vignette over them, then content on top.
     for top, bottom, fill_top, fill_bottom, show in (
-        (78, 183, _CARD_TOP, _CARD_BOTTOM, True),
+        (18, 105, _CARD_TOP, _CARD_BOTTOM, True),
         (*_TREND_CARD, _TREND_TOP, _TREND_BOTTOM, _has_trend(wx)),
     ):
         if show:
-            card, pos = _rim_card(top, bottom, fill_top, fill_bottom)
+            card, pos = _rim_card(top, bottom, fill_top, fill_bottom, edge=None)
             surf.blit(card, pos)
+    # Rounded arch over the clock, joined to the curved bottom of the display.
+    clock_card, clock_pos = _rim_card(325, 385, _TREND_TOP, _TREND_BOTTOM, edge=None)
+    surf.blit(clock_card, clock_pos)
+    arch = pygame.Surface((theme.SIZE, theme.SIZE), pygame.SRCALPHA)
+    arch.set_clip(pygame.Rect(0, 0, theme.SIZE, _p(329)))
+    pygame.draw.ellipse(arch, _TREND_TOP, pygame.Rect(_xy(58, 306), (_p(274), _p(65))))
+    arch.set_clip(None)
+    surf.blit(arch, (0, 0))
     surf.blit(_vignette(theme.SIZE), (0, 0))
     _draw_header(surf)
     _draw_current(surf, wx)

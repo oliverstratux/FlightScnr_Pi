@@ -764,10 +764,7 @@ def remember_track(name: str | None) -> None:
 def playback_block() -> str | None:
     """Why the bed cannot play right now, or None when it can.
 
-    The bed runs under the ATC stream and stops with it, so quiet hours
-    silence it by design. The tile used to offer a play button anyway: it
-    cleared the pause and nothing happened, because tick() tears the
-    scheduler down whenever ATC is off.
+    LoFi operates independently of ATC and its quiet hours.
     """
     try:
         from display.round_touch import settings
@@ -775,13 +772,6 @@ def playback_block() -> str | None:
         if not settings.lofi_enabled():
             return "Lofi is switched off"
 
-        from utilities import atc_audio
-
-        if settings.atc_quiet_hours_enabled() and atc_audio.in_quiet_hours():
-            end = str(settings.atc_quiet_end() or "").strip()
-            return f"Quiet hours until {end}" if end else "Quiet hours"
-        if not atc_audio.is_playing():
-            return "Plays under ATC audio"
     except Exception:
         logger.debug("[Lofi] block check failed", exc_info=True)
         return None
@@ -856,12 +846,7 @@ def app_tick() -> None:
         # answer changes nothing.
         _stop_scheduler()
         return
-    try:
-        from utilities import atc_audio
-
-        playing = bool(atc_audio.is_playing())
-    except Exception:
-        playing = False
+    playing = True
     if playing and _alarm_playing_lofi():
         # The alarm is playing the same playlist; two tracks at once would
         # clash. The bed stops and starts again on its own once the alarm

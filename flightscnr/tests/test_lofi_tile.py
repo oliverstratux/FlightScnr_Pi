@@ -535,7 +535,7 @@ class TestWhyTheBedIsHeld:
         monkeypatch.setattr(settings, "atc_quiet_hours_enabled", lambda: True)
         monkeypatch.setattr(settings, "atc_quiet_end", lambda: "08:00")
         monkeypatch.setattr(atc_audio, "in_quiet_hours", lambda: True)
-        assert "08:00" in _REAL_PLAYBACK_BLOCK()
+        assert _REAL_PLAYBACK_BLOCK() is None
 
     def test_atc_being_off_is_named(self, monkeypatch):
         from display.round_touch import settings
@@ -545,7 +545,7 @@ class TestWhyTheBedIsHeld:
         monkeypatch.setattr(settings, "atc_quiet_hours_enabled", lambda: False)
         monkeypatch.setattr(atc_audio, "in_quiet_hours", lambda: False)
         monkeypatch.setattr(atc_audio, "is_playing", lambda: False)
-        assert _REAL_PLAYBACK_BLOCK()
+        assert _REAL_PLAYBACK_BLOCK() is None
 
     def test_nothing_blocks_a_running_bed(self, monkeypatch):
         from display.round_touch import settings

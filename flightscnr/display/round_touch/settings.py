@@ -1355,12 +1355,6 @@ def _load():
         state["atc_enabled"] = on
         state["atc_want_playing"] = on
         migrated = True
-    # LoFi only beds under ATC — clear stale armed state when ATC is off.
-    if not bool(state.get("atc_enabled", False)) and bool(
-        state.get("lofi_enabled", False)
-    ):
-        state["lofi_enabled"] = False
-        migrated = True
     # Soft-mute layer removed — keep legacy key frozen unmuted.
     if not bool(state.get("atc_sound_enabled", True)):
         state["atc_sound_enabled"] = True
@@ -4042,15 +4036,7 @@ def atc_enabled() -> bool:
 
 
 def set_atc_enabled(enabled: bool) -> None:
-    on = bool(enabled)
-    if on:
-        _rmw_save({"atc_enabled": True})
-        return
-    # LoFi only beds under ATC — turning ATC off also disarms LoFi.
-    updates = {"atc_enabled": False}
-    if bool(_state.get("lofi_enabled", False)):
-        updates["lofi_enabled"] = False
-    _rmw_save(updates)
+    _rmw_save({"atc_enabled": bool(enabled)})
 
 
 def atc_airport() -> str:
@@ -4311,11 +4297,8 @@ def lofi_enabled() -> bool:
 
 
 def set_lofi_enabled(enabled: bool) -> None:
-    """Enable the LoFi bed. Refuses to arm when ATC power is off."""
-    on = bool(enabled)
-    if on and not atc_enabled():
-        on = False
-    _state["lofi_enabled"] = on
+    """Enable or disable LoFi independently of ATC."""
+    _state["lofi_enabled"] = bool(enabled)
     _save(_state)
 
 
