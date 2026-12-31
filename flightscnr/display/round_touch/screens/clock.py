@@ -38,6 +38,8 @@ from __future__ import annotations
 
 import math
 import os
+import threading
+import time
 from datetime import date, datetime
 
 import pygame
@@ -98,6 +100,25 @@ _power_rect = pygame.Rect(0, 0, 0, 0)
 _fonts: dict[tuple, pygame.font.Font] = {}
 _cache: dict[tuple, pygame.Surface] = {}
 _frame: dict = {"key": None, "surface": None}
+_hourly = {"data": None, "coords": None, "timestamp": 0, "busy": False, "error": False}
+_selected_day = None
+_selected_hour = None
+_selected_today = False
+_day_hits = []
+
+
+def hourly_open():
+    return _selected_day is not None
+
+
+def hourly_drag(x, y):
+    global _selected_hour
+    if not hourly_open() or not (_p(105) <= y <= _p(280)):
+        return False
+    hour = max(0, min(23, round((x / _u(1) - 47) / 301 * 23)))
+    changed = hour != _selected_hour
+    _selected_hour = hour
+    return changed
 
 
 # --- public hooks used by app.py ---------------------------------------------
@@ -113,11 +134,137 @@ def power_button_rect() -> pygame.Rect:
 
 def tap_action(x: int, y: int) -> str | None:
     """'alarm' for the bell, 'time' for the time block (12/24 h toggle), else None."""
+    global _selected_day, _selected_hour, _selected_today
+    if _selected_day is not None:
+        if y < _p(85) and x < _p(105):
+            _selected_day = None
+        else:
+            _selected_hour = max(0, min(23, round((x / _u(1) - 47) / 301 * 23)))
+        invalidate()
+        return "hourly"
+    for rect, day in _day_hits:
+        if rect.collidepoint(x, y):
+            return _open_hourly(day)
+    if _p(18) <= y <= _p(105) and _p(20) <= x <= _p(370):
+        return _open_hourly(date.today().isoformat())
     if _alarm_rect.width and _alarm_rect.collidepoint(x, y):
         return "alarm"
     if _time_rect.width and _time_rect.collidepoint(x, y):
-        return "time"
+        return _open_hourly(date.today().isoformat())
+    if _p(130) <= x <= _p(260) and _p(306) <= y <= _p(375):
+        return _open_hourly(date.today().isoformat())
     return None
+
+
+def _open_hourly(day):
+    global _selected_day, _selected_hour, _selected_today
+    try:
+        selected = date.fromisoformat(str(day)[:10])
+    except (TypeError, ValueError):
+        return None
+    _selected_day = selected.isoformat()
+    _selected_today = selected == date.today()
+    _selected_hour = 12
+    _request_hourly()
+    invalidate()
+    return 'hourly'
+
+
+def _request_hourly():
+    from utilities.temperature import weather_coords
+    coords = weather_coords()
+    if not coords or _hourly['busy']:
+        return
+    if _hourly['coords'] == coords and _hourly['data'] and time.time() - _hourly['timestamp'] < 1800:
+        return
+    _hourly.update(busy=True, error=False, coords=coords, data=None)
+    def fetch():
+        try:
+            from utilities.temperature import get_session
+            response = get_session().get('https://api.open-meteo.com/v1/ecmwf', params={
+                'latitude': coords[0], 'longitude': coords[1], 'timezone': 'auto',
+                'forecast_days': 7, 'hourly': 'temperature_2m,precipitation_probability,weather_code,wind_speed_10m',
+                'wind_speed_unit': 'ms',
+            }, timeout=(3, 10))
+            response.raise_for_status()
+            data = response.json()['hourly']
+            _hourly.update(data=data, timestamp=time.time(), error=False)
+        except Exception:
+            _hourly.update(error=True)
+        finally:
+            _hourly['busy'] = False
+    threading.Thread(target=fetch, daemon=True).start()
+
+
+def _draw_hourly(surf):
+    surf.fill(_BG_MID)
+    _text(surf, '‹', 24, _TEXT, center=(75, 58))
+    try:
+        date_label = date.fromisoformat(str(_selected_day)).strftime('%d-%m-%Y')
+    except ValueError:
+        date_label = str(_selected_day)
+    _text(surf, date_label, 13, _TEXT, weight='semibold', center=(195, 22))
+    _text(surf, 'ECMWF · Open-Meteo', 8, _MUTED, center=(195, 350))
+    data = _hourly['data']
+    if not data:
+        _text(surf, '…' if _hourly['busy'] else '—', 24, _SOFT, center=(195, 190))
+        return
+    from utilities.open_meteo import weather_code
+    times = data.get('time', [])
+    codes = data.get('weather_code') or [None] * len(times)
+    winds = data.get('wind_speed_10m') or [None] * len(times)
+    rows = [(t, v, p, c, w) for t, v, p, c, w in zip(times, data.get('temperature_2m', []), data.get('precipitation_probability', []), codes, winds) if t.startswith(str(_selected_day)) and v is not None]
+    if not rows:
+        _text(surf, '—', 24, _SOFT, center=(195, 190))
+        return
+    vals = [r[1] for r in rows]
+    if _selected_hour is not None:
+        selected = min(rows, key=lambda row: abs(int(row[0][11:13]) - _selected_hour))
+        marker_x = 47 + 301 * int(selected[0][11:13]) / 23
+        edge_x = min(188.0, abs(marker_x - 195) + 22)
+        detail_y = max(40.0, 195 - math.sqrt(max(0, 190 ** 2 - edge_x ** 2)) + 8)
+        icon_size = 28.8
+        icon = _icon(weather_code(selected[3]), _p(icon_size))
+        label = f'{round(selected[1])} °C'
+        label_w = _font(10, 'semibold').size(label)[0] / _u(1)
+        group_w = icon_size + 3 + label_w
+        icon_x = marker_x - group_w / 2 + icon_size / 2
+        if selected[2] is not None:
+            _text(surf, f'{round(selected[2])}%', 10, _TEXT, weight='semibold', center=(icon_x, detail_y - 3))
+        _blit_center(surf, icon, icon_x, detail_y + 20)
+        _text(surf, label, 10, _TEXT, weight='semibold', midleft=(marker_x - group_w / 2 + icon_size + 3, detail_y + 20))
+        _text(surf, selected[0][11:16], 10, _TEXT, weight='semibold', center=(marker_x, detail_y + 40))
+        pygame.draw.line(surf, _TEXT, _xy(marker_x, 102), _xy(marker_x, 234), max(1, _p(1)))
+    lo, hi = min(vals), max(vals)
+    span = max(1, hi - lo)
+    for frac in (0, 0.5, 1):
+        y = 225 - 116 * frac
+        pygame.draw.line(surf, (65, 65, 70), _xy(47, y), _xy(348, y), max(1, _p(0.5)))
+        _text(surf, f'{round(lo + span * frac)} °C', 7, _MUTED, midright=(43, y))
+    points = [(_p(47 + 301 * int(row[0][11:13]) / 23), _p(225 - 116 * (row[1]-lo)/span)) for row in rows]
+    if len(points) > 1:
+        pygame.draw.lines(surf, (70, 180, 240), False, points, max(2, _p(2)))
+    extremes = [(vals.index(lo), lo)]
+    if hi != lo:
+        extremes.append((vals.index(hi), hi))
+    for index, value in extremes:
+        px, py = points[index]
+        pygame.draw.circle(surf, _TEXT, (px, py), max(2, _p(2.5)))
+        label_x = max(58, min(337, px / _u(1)))
+        label_y = py / _u(1) + (9 if value == lo else -9)
+        _text(surf, f'{round(value)}°', 8, _TEXT, weight='semibold', center=(label_x, label_y))
+    for index in range(9):
+        hour = (0, 3, 6, 9, 12, 15, 18, 21, 23)[index]
+        selected = min(rows, key=lambda row: abs(int(row[0][11:13]) - hour))
+        x = 47 + 301 * index / 8
+        _blit_center(surf, _icon(weather_code(selected[3]), _p(28.8)), x, 251)
+        if index % 2 == 0:
+            _text(surf, selected[0][11:16], 8, _SOFT, center=(x, 97))
+            if selected[4] is not None:
+                _text(surf, f'{selected[4] * 3.6:.0f} km/h', 7, _SOFT, center=(x, 274))
+            _text(surf, f'{round(selected[1])} °C', 8, _TEXT, center=(x, 292))
+        elif selected[2] is not None:
+            _text(surf, f'{round(selected[2])}%', 8, _SOFT, center=(x, 314))
 
 
 def invalidate() -> None:
@@ -534,9 +681,9 @@ def _is_night(wx: dict) -> bool:
 
 _TIME_SIZE = 43.0        # digits, reference units (shrinks to fit between the buttons)
 _AMPM_RATIO = 0.36       # AM/PM size relative to the digits (shares their baseline)
-_TIME_INK_Y = 337.0       # vertical centre of the digits' ink
-_DATE_Y = 366.0
-_HEADER_BUTTON_Y = 337.0
+_TIME_INK_Y = 57.0       # vertical centre of the digits' ink
+_DATE_Y = 24.0
+_HEADER_BUTTON_Y = 327.0
 _POWER_SIZE = 27.0
 _BELL_SIZE = 16.0
 _HEADER_GAP = 7.0        # time block to each button
@@ -641,7 +788,7 @@ def _draw_current(surf, wx: dict) -> None:
     today, _ = _split_days(wx)
 
     _text(surf, _city_title(), 17.25, _CITY, weight="semibold", spacing=1.1,
-          max_w=250, center=(195, 28))
+          max_w=250, center=(195, 360))
 
     unit = wx.get("unit") or "C"
     temp = wx.get("temp")
@@ -652,7 +799,7 @@ def _draw_current(surf, wx: dict) -> None:
     gap = 9
     row_w = icon_ref + gap + temp_img.get_width() / _u(1)
     left = 195 - row_w / 2
-    cy = 51
+    cy = 324
 
     code = wx.get("weather_code")
     if code is None and today:
@@ -677,7 +824,7 @@ def _draw_current(surf, wx: dict) -> None:
         high_low = f"H {_deg(today['temp_max'])}   L {_deg(today['temp_min'])}"
         summary = f"{summary}  ·  {high_low}" if summary else high_low
     if summary:
-        _text(surf, summary, 9.5, _SOFT, max_w=300, center=(195, 72))
+        _text(surf, summary, 9.5, _SOFT, max_w=300, center=(195, 345))
 
 
 def _draw_pills(surf, wx: dict) -> None:
@@ -706,7 +853,7 @@ def _draw_pills(surf, wx: dict) -> None:
         ws = widths(items)
     total = sum(ws) + gap * (len(ws) - 1)
     x = _xy(195, 0)[0] - total / 2
-    top = _xy(0, 91.4)[1] - h // 2
+    top = _xy(0, 97.4)[1] - h // 2
     for (lab, val), w in zip(items, ws):
         rect = pygame.Rect(int(x), top, w, h)
         surf.blit(_pill(rect.size), rect)
@@ -725,18 +872,18 @@ def _draw_sun(surf, wx: dict) -> None:
     rise = _clock_time(wx.get("sunrise"), compact=True)
     sset = _clock_time(wx.get("sunset"), compact=True)
     font = _font(9, "semibold")
-    for text, sunset, cx in ((rise, False, 110), (sset, True, 280)):
+    for text, sunset, cx in ((rise, False, 92), (sset, True, 298)):
         if text != "—":
-            top = _xy(0, 51)[1] - weather_icons.sun_icon_size() // 2
+            top = _xy(0, 57)[1] - weather_icons.sun_icon_size() // 2
             weather_icons.draw_sun_group(surf, _xy(cx, 0)[0], top, text, sunset=sunset,
                                          font=font, color=_TEXT)
 
 
-_TREND_CARD = (109.0, 304.0)   # top, bottom of the trend card
+_TREND_CARD = (115.0, 310.0)   # top, bottom of the trend card
 _TREND_PAD = 4.0               # clearance between chart content and the card edge
 _GRID_OVERHANG = 13.0          # grid lines run this far past the first/last day
 _GRID_LABEL_GAP = 3.0          # grid line end to its degree label
-_DAY_Y = 121.0
+_DAY_Y = 127.0
 
 
 def _ink(text: str, size: float, weight: str = "medium") -> tuple[float, float, float, float]:
@@ -781,8 +928,8 @@ def _trend_step_x(days: list[dict], grid: list[int], ty) -> float:
         items.append(_ink_item(hi, 8.5, "semibold", 0, "midbottom", ty(d["temp_max"]) - 3))
         items.append(_ink_item(lo, 8.5, "semibold", 0, "midtop", ty(d["temp_min"]) + 3))
         items.append(_ink_item(_weekday(d), 9.5, "medium", 0, "center", _DAY_Y))
-        items.append(_ink_item(f"{hi} / {lo}", 8.5, "medium", 0, "center", 163))
-        items.append((18.0, 126.0, 162.0))           # weather icon
+        items.append(_ink_item(f"{hi} / {lo}", 8.5, "medium", 0, "center", 169))
+        items.append((18.0, 132.0, 168.0))           # weather icon
         items.append((3.0, ty(d["temp_min"]) - 3, ty(d["temp_min"]) + 3))   # markers
     half_span = default * (n - 1) / 2
     for reach, y0, y1 in items:
@@ -792,6 +939,7 @@ def _trend_step_x(days: list[dict], grid: list[int], ty) -> float:
 
 
 def _draw_trend(surf, wx: dict) -> None:
+    _day_hits.clear()
     _, days = _split_days(wx)
     days = [d for d in days if d.get("temp_max") is not None and d.get("temp_min") is not None]
     if not days:
@@ -804,8 +952,8 @@ def _draw_trend(surf, wx: dict) -> None:
     # day's high label would hit its rain %, push the plot top down.
     hi_all = max(d["temp_max"] for d in days)
     lo_all = min(d["temp_min"] for d in days)
-    plot_bottom = 285.0
-    plot_top = 191.0
+    plot_bottom = 291.0
+    plot_top = 197.0
     label_h = 9.0
     span = max(1.0, hi_all - lo_all)
 
@@ -813,7 +961,7 @@ def _draw_trend(surf, wx: dict) -> None:
         return plot_bottom - (plot_bottom - top) * (t - lo_all) / span
 
     for _ in range(12):
-        clash = any(ty(d["temp_max"], plot_top) - 2.5 - label_h < 177.5
+        clash = any(ty(d["temp_max"], plot_top) - 2.5 - label_h < 183.5
                     for d, wet in zip(days, rainy) if wet)
         if not clash or plot_bottom - plot_top <= 16:
             break
@@ -821,22 +969,24 @@ def _draw_trend(surf, wx: dict) -> None:
 
     step = _nice_step(span, (plot_bottom - plot_top) / span)
     grid = [t for t in range(int(lo_all // step * step), int(hi_all) + 1, step)
-            if lo_all - step * 0.7 <= t <= hi_all]
+            if lo_all <= t <= hi_all]
 
     step_x = _trend_step_x(days, grid, lambda t: ty(t, plot_top))
     # Keep the first day in place while using a little more room on the right.
     extra_right = 4.0 if n > 1 else 0.0
     step_x += extra_right / max(1, n - 1)
-    xs = [195 + extra_right / 2 + (i - (n - 1) / 2) * step_x for i in range(n)]
+    xs = [198.5 + extra_right / 2 + (i - (n - 1) / 2) * step_x for i in range(n)]
+    for x, day in zip(xs, days):
+        _day_hits.append((pygame.Rect(_p(x - step_x / 2), _p(117), _p(step_x), _p(65)), day.get('date')))
     icon_size = _p(36)
     for x, d, wet in zip(xs, days, rainy):
         _text(surf, _weekday(d), 9.5, _TEXT, center=(x, _DAY_Y))
-        _blit_center(surf, _icon(d.get("weather_code"), icon_size), x, 144)
+        _blit_center(surf, _icon(d.get("weather_code"), icon_size), x, 150)
         _text(surf, f"{_deg(d['temp_max'])} / {_deg(d['temp_min'])}", 8.5, _SOFT,
-              center=(x, 163))
+              center=(x, 169))
         if wet:
             _text(surf, f"{int(round(d['precip_pct']))}%", 8.5, _RAIN, weight="semibold",
-                  center=(x, 174))
+                  center=(x, 180))
 
     # --- chart shapes on a supersampled layer ---
     left, right = xs[0] - _GRID_OVERHANG, xs[-1] + _GRID_OVERHANG
@@ -949,6 +1099,15 @@ def _build(wx: dict | None) -> pygame.Surface:
 
 
 def draw_clock(surface):
+    global _selected_day, _selected_hour
+    if _selected_day is not None and _selected_today and _selected_day != date.today().isoformat():
+        _selected_day = date.today().isoformat()
+        _selected_hour = datetime.now().hour
+        _hourly['timestamp'] = 0
+        _request_hourly()
+    if _selected_day is not None:
+        _draw_hourly(surface)
+        return
     wx = weather_data.refresh() or weather_data.snapshot()
     key = _signature(wx)
     if _frame["key"] != key or _frame["surface"] is None:

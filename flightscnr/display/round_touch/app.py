@@ -107,6 +107,7 @@ SCREEN_DETAILS = "details"
 SCREEN_ANALOG_CLOCK = "analog_clock"
 SCREEN_ANALOG_NIGHT = "analog_clock_night"
 SCREEN_FLIEGER_CLOCK = "flieger_clock"
+SCREEN_FLIEGER_NIGHT = "flieger_clock_night"
 SCREEN_MOON = "moon"
 SCREEN_FLIP_BOARD = "flip_board"
 SCREEN_ISS = "iss"
@@ -175,9 +176,10 @@ def sweep_poll_sleep_s(
     """
     remaining = frame_s - (now - last_draw)
     return min(poll_s, max(0.0, remaining))
-BOOT_SPLASH_S = 3
+BOOT_SPLASH_S = 0
 DISCLAIMER_AUTO_CONTINUE_S = 8
 AUTO_IDLE_MIN_RADAR_S = 5
+AUTO_IDLE_CLOCK_DELAY_S = 60
 OFF_HOURS_TOUCH_WAKE_S = 300
 # Touching the blacked-out quiet-hours radar relights it briefly.
 RADAR_PEEK_S = 20.0
@@ -463,9 +465,8 @@ class RoundTouchDisplay:
         flap_sound.prepare_async()
 
         radar._init_sweep()
-        # Require Accept every boot (not skipped after a prior accept).
-        # No FR24/AIS/ATC/chime/maps/update-check until _accept_safety_disclaimer().
-        self.screen = SCREEN_DISCLAIMER
+        # Start directly on the radar while retaining Wi-Fi recovery.
+        self.screen = SCREEN_RADAR
         self._disclaimer_remembered_boot = disclaimer_acceptance.is_remembered()
         self._disclaimer_remember_checked = self._disclaimer_remembered_boot
         self._disclaimer_deadline: float | None = None
@@ -478,6 +479,13 @@ class RoundTouchDisplay:
         ).start()
         self._migrate_off_hours_dim()
         self._apply_brightness()
+        self._start_session_after_disclaimer()
+        if self._quick_needs_wifi_setup():
+            self._enter_wifi_setup(reason="boot")
+        else:
+            self._wifi_probe_late = True
+            self._request_session_backgrounds()
+            self._open_screen(SCREEN_RADAR)
         self._safe_draw()
 
     def _migrate_off_hours_dim(self) -> None:
@@ -1617,6 +1625,8 @@ class RoundTouchDisplay:
             analog_clock.draw_analog_clock_night(self.surface)
         elif self.screen == SCREEN_FLIEGER_CLOCK:
             flieger_clock.draw_flieger_clock(self.surface)
+        elif self.screen == SCREEN_FLIEGER_NIGHT:
+            flieger_clock.draw_flieger_clock_night(self.surface)
         elif self.screen == SCREEN_MOON:
             moon.draw_moon(self.surface)
         elif self.screen == SCREEN_FLIP_BOARD:
@@ -1902,7 +1912,7 @@ class RoundTouchDisplay:
         if self.screen == SCREEN_AIRPORT:
             # Stays up until the footer radar button.
             return None
-        if self.screen in (SCREEN_RADAR, SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_CLOCK):
+        if self.screen in (SCREEN_RADAR, SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_CLOCK):
             return None
         if self.screen == SCREEN_FLIP_BOARD:
             # Pinned means it stays until the user leaves.
@@ -2111,7 +2121,7 @@ class RoundTouchDisplay:
             from display.round_touch import airport_overlay
             from utilities import flip_board as flip_board_data
 
-            airports = airport_overlay.in_view_airports()
+            airports = flip_board.board_airports()
             if not airports:
                 return
             save_due = now - self._flip_board_saved_at >= self._FLIP_BOARD_TRACK_SAVE_S
@@ -2335,7 +2345,7 @@ class RoundTouchDisplay:
         return (
             self._auto_idle_clock
             and settings.auto_idle_clock_enabled()
-            and self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
+            and self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
             and radar.visible_in_range_count(self.flights) == 0
         )
 
@@ -2433,7 +2443,7 @@ class RoundTouchDisplay:
         if self._wifi_setup_mode and screen not in (SCREEN_WIFI_SETUP, SCREEN_SETTINGS):
             # Only the QR screen and the picker over it while setup is on.
             screen = SCREEN_WIFI_SETUP
-        if screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK, SCREEN_ISS):
+        if screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK, SCREEN_ISS):
             self._last_clock_minute = -1
             self._last_clock_draw = 0.0
         previous = self.screen
@@ -4170,7 +4180,7 @@ class RoundTouchDisplay:
             off_hours.in_off_hours()
             and off_hours.prefs().get("mode") == "clock"
             and self.screen
-            not in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
+            not in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
         ):
             pct = day_pct
         pct = self._idle_protection_percent(pct)
@@ -5507,6 +5517,11 @@ class RoundTouchDisplay:
             self._handle_ram_notice_input()
             return
 
+        if self.screen == SCREEN_CLOCK and clock.hourly_open() and self.input.is_dragging():
+            pos = self.input.drag_pos()
+            if pos and clock.hourly_drag(*pos):
+                self._note_activity()
+                self._safe_draw()
         self._handle_scroll_drag()
 
         gesture = self.input.consume_gesture()
@@ -5522,6 +5537,13 @@ class RoundTouchDisplay:
         tap = None
         if gesture:
             kind = gesture[0]
+            if kind == "swipe" and self.screen == SCREEN_CLOCK and clock.hourly_open():
+                end = gesture[2] if len(gesture) > 2 else None
+                if end:
+                    clock.hourly_drag(*end)
+                self._note_activity()
+                self._safe_draw()
+                return
             if kind == "swipe":
                 swipe = gesture[1]
                 swipe_end = gesture[2] if len(gesture) > 2 else None
@@ -5536,7 +5558,7 @@ class RoundTouchDisplay:
 
         if swipe != input_handler.SWIPE_NONE and self.screen not in (
             SCREEN_RADAR, SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT,
-            SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK,
+            SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK,
         ):
             self._note_activity()
 
@@ -5636,6 +5658,9 @@ class RoundTouchDisplay:
             self._open_screen(SCREEN_FLIEGER_CLOCK)
             self._safe_draw()
         elif swipe == input_handler.SWIPE_LEFT and self.screen == SCREEN_FLIEGER_CLOCK:
+            self._open_screen(SCREEN_FLIEGER_NIGHT)
+            self._safe_draw()
+        elif swipe == input_handler.SWIPE_LEFT and self.screen == SCREEN_FLIEGER_NIGHT:
             self._open_screen(SCREEN_MOON)
             self._safe_draw()
         elif swipe == input_handler.SWIPE_RIGHT and self.screen == SCREEN_FLIP_BOARD:
@@ -5651,6 +5676,9 @@ class RoundTouchDisplay:
             self._note_activity()
             self._safe_draw()
         elif swipe == input_handler.SWIPE_RIGHT and self.screen == SCREEN_MOON:
+            self._open_screen(SCREEN_FLIEGER_NIGHT)
+            self._safe_draw()
+        elif swipe == input_handler.SWIPE_RIGHT and self.screen == SCREEN_FLIEGER_NIGHT:
             self._open_screen(SCREEN_FLIEGER_CLOCK)
             self._safe_draw()
         elif swipe == input_handler.SWIPE_RIGHT and self.screen == SCREEN_FLIEGER_CLOCK:
@@ -5665,7 +5693,7 @@ class RoundTouchDisplay:
         elif swipe == input_handler.SWIPE_UP and self.screen in (
             SCREEN_ANALOG_CLOCK,
             SCREEN_ANALOG_NIGHT,
-            SCREEN_FLIEGER_CLOCK,
+            SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
             SCREEN_MOON,
         ):
             self._return_to_radar()
@@ -6033,7 +6061,7 @@ class RoundTouchDisplay:
             moon.toggle_info()
             self._note_activity()
             self._safe_draw()
-        elif tap and self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK):
+        elif tap and self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT):
             # Full-screen face — no footer; navigation is swipe-only.
             self._note_activity()
         elif tap and self.screen == SCREEN_FLIP_BOARD:
@@ -6115,7 +6143,10 @@ class RoundTouchDisplay:
                 self._safe_draw()
         elif tap and self.screen == SCREEN_CLOCK:
             action = clock.tap_action(tap[0], tap[1])
-            if action == "alarm":
+            if action == "hourly":
+                self._note_activity()
+                self._safe_draw()
+            elif action == "alarm":
                 from display.round_touch.screens import alarm as alarm_ui
 
                 alarm_ui.open_editor()
@@ -6262,7 +6293,7 @@ class RoundTouchDisplay:
         # In off-hours clock mode, keep clock/forecast screens stable instead of
         # timing out back to radar (prevents clock<->radar flicker).
         if (
-            self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
+            self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK)
             and off_hours.in_off_hours()
             and off_hours.force_clock_enabled()
         ):
@@ -6285,7 +6316,7 @@ class RoundTouchDisplay:
         timeout_s = self._timeout_duration_s()
         if timeout_s is None:
             # Clock/forecast use their own duration but share activity timestamp.
-            if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
+            if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
                 timeout_s = float(settings.clock_timeout_s())
             else:
                 return
@@ -6404,17 +6435,7 @@ class RoundTouchDisplay:
             self._safe_draw()
 
     def _ram_notice_active(self) -> bool:
-        if not self._session_unlocked or self._ram_kind is None:
-            return False
-        if self.screen in (SCREEN_DISCLAIMER, SCREEN_WIFI_SETUP):
-            return False
-        if self._alarm_overlay_active() or self._tracking_cleared_popup or self._santa_joke_popup:
-            return False
-        from utilities import system_control
-
-        if system_control.reboot_progress_copy() is not None:
-            return False
-        return True
+        return False
 
     def _draw_ram_notice(self) -> None:
         from display.round_touch.screens import ram_notice
@@ -6471,7 +6492,7 @@ class RoundTouchDisplay:
         self._safe_draw()
 
     def _tick_clock(self):
-        if self.screen not in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
+        if self.screen not in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
             return
         now = time.time()
         if self.screen == SCREEN_FLIP_BOARD and aircraft_tile.tick():
@@ -6489,7 +6510,7 @@ class RoundTouchDisplay:
                 self._safe_draw()
             return
         # Analog needs ~30fps for sweeping hands + drum snap-scroll.
-        if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK):
+        if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT):
             if (now - self._last_clock_draw) >= (theme.SWEEP_FRAME_MS / 1000.0):
                 self._last_clock_draw = now
                 self._safe_draw()
@@ -6517,7 +6538,7 @@ class RoundTouchDisplay:
             weather_data.request_fetch_now()
             radar_hud.rebuild_overlay()
             self._weather_redraw_pending = True
-            if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
+            if self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
                 self._safe_draw()
             logger.info("Manual weather refresh completed")
         except Exception:
@@ -6585,7 +6606,7 @@ class RoundTouchDisplay:
 
             if self.screen == SCREEN_RADAR:
                 if not current_has_traffic:
-                    if now - self._radar_visible_since >= AUTO_IDLE_MIN_RADAR_S:
+                    if now - self._radar_visible_since >= AUTO_IDLE_CLOCK_DELAY_S:
                         self._auto_idle_clock = True
                         self._open_preferred_clock()
                         self._safe_draw()
@@ -6598,7 +6619,7 @@ class RoundTouchDisplay:
                 and self.screen in (
                     SCREEN_ANALOG_CLOCK,
                     SCREEN_ANALOG_NIGHT,
-                    SCREEN_FLIEGER_CLOCK,
+                    SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
                     SCREEN_MOON,
                     SCREEN_CLOCK,
                 )
@@ -6646,7 +6667,7 @@ class RoundTouchDisplay:
                 and self.screen in (
                     SCREEN_ANALOG_CLOCK,
                     SCREEN_ANALOG_NIGHT,
-                    SCREEN_FLIEGER_CLOCK,
+                    SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
                     SCREEN_MOON,
                     SCREEN_CLOCK,
                 )
@@ -6669,7 +6690,8 @@ class RoundTouchDisplay:
 
         if self.screen == SCREEN_RADAR:
             if not current_has_traffic:
-                if now - self._radar_visible_since >= AUTO_IDLE_MIN_RADAR_S:
+                delay = AUTO_IDLE_MIN_RADAR_S if current_floor > 0 else AUTO_IDLE_CLOCK_DELAY_S
+                if now - self._radar_visible_since >= delay:
                     if current_floor > 0:
                         old_floor = current_floor
                         new_floor = settings.step_down_min_height_ft()
@@ -6682,7 +6704,7 @@ class RoundTouchDisplay:
                         settings.clear_min_height_override()
                         logger.info(
                             "AutoFloor: 0 ft empty for %.0fs -> Auto Idle Clock",
-                            AUTO_IDLE_MIN_RADAR_S,
+                            AUTO_IDLE_CLOCK_DELAY_S,
                         )
                         self._auto_idle_clock = True
                         self._open_preferred_clock()
@@ -6710,7 +6732,7 @@ class RoundTouchDisplay:
             and self.screen in (
                 SCREEN_ANALOG_CLOCK,
                 SCREEN_ANALOG_NIGHT,
-                SCREEN_FLIEGER_CLOCK,
+                SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
                 SCREEN_MOON,
                 SCREEN_CLOCK,
             )
@@ -6745,7 +6767,7 @@ class RoundTouchDisplay:
             SCREEN_CLOCK,
             SCREEN_ANALOG_CLOCK,
             SCREEN_ANALOG_NIGHT,
-            SCREEN_FLIEGER_CLOCK,
+            SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
         )
         # Open preferred from radar/etc., or switch day↔night if already on a clock.
         if self.screen not in clock_faces:
@@ -6990,7 +7012,7 @@ class RoundTouchDisplay:
                 if self.screen in (
                     SCREEN_ANALOG_CLOCK,
                     SCREEN_ANALOG_NIGHT,
-                    SCREEN_FLIEGER_CLOCK,
+                    SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT,
                     SCREEN_MOON,
                     SCREEN_CLOCK,
                 ):
@@ -7958,7 +7980,7 @@ class RoundTouchDisplay:
                     if (now_draw - self._last_static_draw) * 1000 >= theme.SWEEP_FRAME_MS:
                         self._last_static_draw = now_draw
                         self._safe_draw()
-                elif self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
+                elif self.screen in (SCREEN_ANALOG_CLOCK, SCREEN_ANALOG_NIGHT, SCREEN_FLIEGER_CLOCK, SCREEN_FLIEGER_NIGHT, SCREEN_MOON, SCREEN_FLIP_BOARD, SCREEN_CLOCK):
                     self._tick_clock()
                 elif self.screen in (SCREEN_TRACKED, SCREEN_LIVE):
                     tracked.tick_marquee()

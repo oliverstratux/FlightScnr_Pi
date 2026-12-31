@@ -713,7 +713,7 @@ def _draw_grid(surface, *, calibrate: bool = False):
         for d in ring_vals:
             r = int(round(theme.GRID_OUTER_RADIUS * float(d) / outer_val))
             draw.draw_dashed_circle(
-                surface, center, r, theme.GRID, width=line_w, colors=candy
+                surface, center, r, theme.GRID, width=max(1, line_w // 2), colors=candy
             )
 
         cx, cy = theme.CENTER_X, theme.CENTER_Y
@@ -728,7 +728,7 @@ def _draw_grid(surface, *, calibrate: bool = False):
                 (cx - dx, cy - dy),
                 (cx + dx, cy + dy),
                 theme.CROSSHAIR,
-                width=line_w,
+                width=max(1, line_w // 2),
                 colors=candy,
             )
 
@@ -2898,23 +2898,7 @@ def _draw_status(surface, flights):
         ]
         color = theme.TAG_ALT_DESCEND
     else:
-        try:
-            min_line = tr("radar.min_height", feet=settings.min_height_ft())
-        except ImportError:
-            min_line = ""
-        lines = [location_status(), tr("radar.waiting.traffic")]
-        if min_line:
-            lines.insert(1, min_line)
-        try:
-            from display.round_touch import settings as _settings
-            mode = _settings.traffic_mode()
-            if mode == "marine":
-                lines[-1] = tr("radar.waiting.ais")
-            elif mode == "both":
-                lines[-1] = tr("radar.waiting.both")
-        except Exception:
-            pass
-        color = theme.HINT
+        return
 
     for line in lines:
         y = draw.draw_center_line(surface, line, y, font, color)

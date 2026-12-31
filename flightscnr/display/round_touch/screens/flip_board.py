@@ -105,6 +105,7 @@ def _board_title(name: str) -> str:
     return tr(_TITLE_KEYS[name])
 
 _airport_index = 0
+_preferred_airport = None
 _direction = ARRIVALS
 
 # Split-flap animation. Characters settle left to right, rows top to bottom,
@@ -350,11 +351,18 @@ def _flap_text(row: int, target: str, now: float) -> str:
 
 
 def board_airports() -> list[dict]:
-    """Airports currently on the radar, nearest first."""
+    """Show Lyon Saint-Exupéry first, followed by the airports in view."""
+    global _preferred_airport
     try:
         from display.round_touch import airport_overlay
-
-        return airport_overlay.in_view_airports()
+        airports = airport_overlay.in_view_airports()
+        lyon = next((a for a in airports if str(a.get('ident', '')).upper() == 'LFLL'), None)
+        if lyon is None:
+            if _preferred_airport is None:
+                from utilities.airports import get_airport_coords
+                _preferred_airport = get_airport_coords('LFLL') or {}
+            lyon = _preferred_airport
+        return ([lyon] if lyon else []) + [a for a in airports if str(a.get('ident', '')).upper() != 'LFLL']
     except Exception:
         return []
 

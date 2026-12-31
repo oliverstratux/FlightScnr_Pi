@@ -163,16 +163,10 @@ def draw_details(surface, boot_splash=False, scroll_offset: int = 0) -> int:
     del scroll_offset
     draw.fill_background_textured(surface)
 
-    brand = _brand_surface()
-    if brand is None:
-        font = draw.load_font(theme.FONT_BODY, bold=True)
-        y = theme.CENTER_Y - theme.s(20)
-        y = draw.draw_center_line(surface, "FlightScnr Pi", y, font, theme.LABEL)
-        if not _draw_version_with_update(surface, y, font, f"v{APP_VERSION}"):
-            draw.draw_center_line(surface, f"v{APP_VERSION}", y, font, theme.SWEEP)
-    else:
-        _blit_brand(surface, brand)
-        _draw_version_overlay(surface)
+    font = draw.load_font(theme.FONT_BODY, bold=True)
+    y = theme.CENTER_Y - theme.s(20)
+    if not _draw_version_with_update(surface, y, font, f"v{APP_VERSION}"):
+        draw.draw_center_line(surface, f"v{APP_VERSION}", y, font, theme.SWEEP)
 
     if boot_splash:
         return 0
