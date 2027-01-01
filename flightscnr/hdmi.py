@@ -375,7 +375,7 @@ class Landscape:
     """Keep the original screen coordinates and use the spare width for navigation."""
 
     pages = ("local", "radar", "clock", "analog_clock", "analog_clock_night",
-             "flieger_clock", "moon", "flip_board", "iss", "tracked", "details", "settings")
+             "flieger_clock", "flieger_clock_night", "moon", "flip_board", "iss", "tracked", "details", "settings")
 
     def __init__(self, screen):
         from config import LOCATION_HOME
@@ -401,7 +401,8 @@ class Landscape:
         start = self.dashboard.mw if local else (self.radar_width if radar else self.side)
         cell = (w - start - 24) // 2
         step = min(60, h // 16) if local else min(82, h // 9)
-        top = self.dashboard.bottom - 6 * step - round(58*self.dashboard.scale) if local else (h - 6 * step) // 2
+        rows = (len(self.pages) + 1) // 2
+        top = self.dashboard.bottom - rows * step - round(58*self.dashboard.scale) if local else (h - rows * step) // 2
         return [(page, pg.Rect(start + 12 + i % 2 * cell, top + i // 2 * step,
                                cell - 5, step - 7)) for i, page in enumerate(self.pages)]
 

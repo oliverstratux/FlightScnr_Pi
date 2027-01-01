@@ -28,7 +28,7 @@ _EDGE = (68, 68, 68)
 _WINDOW = (17, 17, 17)
 _HUB = (192, 192, 198)
 _HUB_CORE = (20, 20, 20)
-_RED = (204, 0, 0)
+_RED = (255, 36, 36)
 _SNAIL = (51, 51, 51)
 
 _static: pygame.Surface | None = None
@@ -226,18 +226,18 @@ def _build_static(cx: float, cy: float, dial_r: float) -> pygame.Surface:
 
     # Arabic hour numerals (inward of the outer bars; 3/6/9 keep bars only).
     num_font = draw.load_font(max(theme.s(28), int(dial_r * 0.11)), bold=True)
-    for hr in (1, 2, 4, 5, 7, 8, 10, 11):
+    for hr in (12, 1, 2, 4, 5, 7, 8, 9, 10, 11):
         ang = math.radians(hr * 30)
         tx, ty = _pt(cx, cy, dial_r * 0.72, ang)
         glyph = draw.render_text_cached(num_font, str(hr), _INK)
         surf.blit(glyph, glyph.get_rect(center=(tx, ty)))
 
     sub_r = dial_r * 0.23
-    top = (cx, cy - dial_r * 0.45)
-    left = (cx - dial_r * 0.45, cy)
+    left = (cx - dial_r * 0.29, cy - dial_r * 0.29)
+    right = (cx + dial_r * 0.29, cy - dial_r * 0.29)
     bottom = (cx, cy + dial_r * 0.45)
-    _draw_well(surf, top[0], top[1], sub_r)
     _draw_well(surf, left[0], left[1], sub_r)
+    _draw_well(surf, right[0], right[1], sub_r)
     sub_font = draw.load_font(max(theme.s(11), int(dial_r * 0.045)), bold=True)
     _draw_seconds_subdial(surf, bottom[0], bottom[1], sub_r, sub_font)
     return surf
@@ -291,7 +291,7 @@ def draw_flieger_clock(surface: pygame.Surface) -> None:
     date_w = dial_r * 0.12
     gap = dial_r * 0.02
     win_y = cy - win_h / 2
-    day_x = cx + dial_r * 0.35
+    day_x = cx + dial_r * 0.44
     date_x = day_x + day_w + gap
     day_rect = pygame.Rect(int(day_x), int(win_y), int(day_w), int(win_h))
     date_rect = pygame.Rect(int(date_x), int(win_y), int(date_w), int(win_h))
@@ -306,17 +306,9 @@ def draw_flieger_clock(surface: pygame.Surface) -> None:
     surface.blit(day_g, day_g.get_rect(center=day_rect.center))
     surface.blit(date_g, date_g.get_rect(center=date_rect.center))
 
-    brand_font = draw.load_font(max(theme.s(11), int(dial_r * 0.042)), bold=True)
-    brand = draw.render_text_cached(brand_font, "FLIGHTSCNRPI", _INK)
-    brand_cx = (day_rect.centerx + date_rect.centerx) / 2
-    surface.blit(
-        brand,
-        brand.get_rect(midtop=(brand_cx, day_rect.bottom + max(2, theme.s(3)))),
-    )
-
     sub_r = dial_r * 0.23
-    top = (cx, cy - dial_r * 0.45)
-    left = (cx - dial_r * 0.45, cy)
+    left = (cx - dial_r * 0.29, cy - dial_r * 0.29)
+    right = (cx + dial_r * 0.29, cy - dial_r * 0.29)
     bottom = (cx, cy + dial_r * 0.45)
 
     wx = weather_data.snapshot()
@@ -349,8 +341,8 @@ def draw_flieger_clock(surface: pygame.Surface) -> None:
             night=night_icon,
         )
 
-    _weather_well(top, code_now, tr("common.today").upper(), night_icon=night)
-    _weather_well(left, code_next, tr("common.tomorrow").upper(), night_icon=False)
+    _weather_well(left, code_now, tr("common.today").upper(), night_icon=night)
+    _weather_well(right, code_next, tr("common.tomorrow").upper(), night_icon=False)
 
     sec_ang = math.radians(t.tm_sec * 6.0)
     _red_seconds_hand(surface, bottom[0], bottom[1], sec_ang, dial_r)
@@ -376,3 +368,9 @@ def draw_flieger_clock(surface: pygame.Surface) -> None:
 
     aa_draw.circle(surface, _HUB, (int(cx), int(cy)), max(3, int(dial_r * 0.028)))
     aa_draw.circle(surface, _HUB_CORE, (int(cx), int(cy)), max(1, int(dial_r * 0.01)))
+
+
+def draw_flieger_clock_night(surface: pygame.Surface) -> None:
+    """Draw the Flieger face in the same red palette as the night altimeter."""
+    draw_flieger_clock(surface)
+    surface.fill((255, 36, 36), special_flags=pygame.BLEND_RGB_MULT)

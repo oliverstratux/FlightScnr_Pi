@@ -219,17 +219,17 @@ def draw_analog_clock(surface: pygame.Surface, *, night_vision: bool = False) ->
 
     windows = [
         {
-            **ref_box(360, 175, 160, 50),
+            **ref_box(320, 345, 160, 50),
             "curr": time.strftime("%Y", t_curr),
             "next": time.strftime("%Y", t_next),
         },
         {
-            **ref_box(360, 385, 160, 50),
+            **ref_box(130, 345, 160, 50),
             "curr": time.strftime(_altimeter_date_strftime(), t_curr),
             "next": time.strftime(_altimeter_date_strftime(), t_next),
         },
         {
-            **ref_box(150, 275, 80, 50),
+            **ref_box(385, 180, 80, 50),
             "curr": time.strftime("%S", t_curr),
             "next": time.strftime("%S", t_next),
         },
@@ -242,8 +242,8 @@ def draw_analog_clock(surface: pygame.Surface, *, night_vision: bool = False) ->
         int(dial_r + 5 * scale),
         max(2, int(10 * scale * 0.5)),
     )
-    hx0, hy0 = ref(120, 275)
-    hx1, hy1 = ref(150, 325)
+    hx0, hy0 = ref(355, 180)
+    hx1, hy1 = ref(385, 230)
     if hx1 > windows[2]["x"]:
         hx1 = windows[2]["x"]
     pad = max(2, theme.s(2))
@@ -278,8 +278,6 @@ def draw_analog_clock(surface: pygame.Surface, *, night_vision: bool = False) ->
             aa_draw.line(surface, pal.ink, (x1, y1), (x2, y2), width)
         if is_hour:
             hour_num = i // 5
-            if hour_num in (2, 4):
-                continue
             display = "0" if hour_num == 0 else str(hour_num)
             num_r = 220 * scale
             tx = cx + num_r * math.cos(angle)
@@ -301,26 +299,23 @@ def draw_analog_clock(surface: pygame.Surface, *, night_vision: bool = False) ->
             border,
         )
 
-    brand_font = draw.load_font(max(theme.s(14), int(22 * scale * 0.55)), bold=True)
-    brand = draw.render_text_cached(brand_font, "FLIGHTSCNRPI", pal.ink)
-    ax, ay = ref(400, 300)
-    ax += 20
-    surface.blit(brand, brand.get_rect(center=(ax, ay)))
-
     year_l = draw.render_text_cached(label_font, tr("analog.year"), pal.muted)
-    yx, yy = ref(440, 240)
+    yx, yy = ref(400, 410)
     surface.blit(year_l, year_l.get_rect(center=(yx, yy)))
 
     date_l = draw.render_text_cached(label_font, _altimeter_date_label(), pal.muted)
-    dx, dy = ref(440, 450)
+    dx, dy = ref(210, 410)
     surface.blit(date_l, date_l.get_rect(center=(dx, dy)))
 
     h = (t_curr.tm_hour % 12) + (t_curr.tm_min / 60.0)
     m = t_curr.tm_min + ((t_curr.tm_sec + ms) / 60.0)
     h_angle = math.radians(h * 30 - 90)
     m_angle = math.radians(m * 6 - 90)
-    _aviation_hand(surface, cx, cy, h_angle, 120 * scale, 18 * scale, 25 * scale, pal.ink)
-    _aviation_hand(surface, cx, cy, m_angle, 210 * scale, 12 * scale, 35 * scale, pal.ink)
+    hands = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    _aviation_hand(hands, cx, cy, h_angle, 120 * scale, 18 * scale, 25 * scale, pal.ink)
+    _aviation_hand(hands, cx, cy, m_angle, 210 * scale, 12 * scale, 35 * scale, pal.ink)
+    hands.set_alpha(165)
+    surface.blit(hands, (0, 0))
 
     hub_r = 15 * scale
     aa_draw.circle(surface, pal.face, (int(cx), int(cy)), int(hub_r))
