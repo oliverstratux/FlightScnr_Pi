@@ -2123,7 +2123,7 @@ class RoundTouchDisplay:
             from display.round_touch import airport_overlay
             from utilities import flip_board as flip_board_data
 
-            airports = airport_overlay.in_view_airports()
+            airports = flip_board.board_airports()
             if not airports:
                 return
             save_due = now - self._flip_board_saved_at >= self._FLIP_BOARD_TRACK_SAVE_S
