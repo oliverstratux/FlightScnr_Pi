@@ -116,13 +116,13 @@ def font(size, bold):
 
 
 class Dashboard:
-    def __init__(self, screen, center, label):
+    def __init__(self, screen, center, label, map_width=None):
         self.screen = screen
         self.center = center
         self.label = label
         self.w, self.h = screen.get_size()
         self.scale = min(self.w / 1560, self.h / 1080)
-        self.mw = self.w - int(460 * self.scale)
+        self.mw = self.w - int(460 * self.scale) if map_width is None else map_width
         self.bottom = self.h - max(104, round(138 * self.scale))
         self.hud_h = round(min(self.h, self.w * .80, self.mw) * 34 / theme.REF_SIZE)
         self.map_rect = pg.Rect(0, self.hud_h, self.mw, self.bottom-self.hud_h)
@@ -233,12 +233,12 @@ class Dashboard:
         fr = active_catalog().effective_language.startswith("fr")
         data = self.health
         h = self.h - self.bottom
-        self.screen.fill("#071923", (0, self.bottom, self.w, h))
-        pg.draw.line(self.screen, "#418886", (0, self.bottom), (self.w, self.bottom), 2)
+        self.screen.fill("#071923", (0, self.bottom, self.mw, h))
+        pg.draw.line(self.screen, "#418886", (0, self.bottom), (self.mw, self.bottom), 2)
 
         def cell(left, right, head, value, note, extra, color=WHITE, size=.23):
-            x, end = round(self.w*left), round(self.w*right)
-            pad = round(self.w*.011)
+            x, end = round(self.mw*left), round(self.mw*right)
+            pad = round(self.mw*.011)
             if x:
                 pg.draw.line(self.screen, "#274450", (x, self.bottom+12), (x, self.h-12))
             for label, y, ratio, ink, bold in (
@@ -341,30 +341,29 @@ class Dashboard:
             self.text(tr("hdmi.map"), 15, self.hud_h + 82, 20, GOLD)
         screen.set_clip(None)
         x, end = self.mw + 26*s, self.w - 26*s
-        self.text("FlightScnr", x, 55*s, 40, GREEN, True)
-        self.text("ADS-B", end, 55*s, 22, DIM, True, True)
-        pg.draw.line(screen, "#254454", (x, 98*s), (end, 98*s))
-        self.text(tr("hdmi.traffic"), x, 144*s, 29, WHITE, True)
-        self.text(len(rows) if rows is not None else "—", end, 144*s, 31, GREEN, True, True)
-        for key, offset in [("altitude", 215), ("speed", 310), ("range", 408)]:
-            self.text(tr("hdmi."+key), x+offset*s, 196*s, 16, DIM, False, True)
-        self.text("ICAO", x, 196*s, 16, DIM)
-        if not rows:
-            self.text(tr("hdmi.offline" if rows is None else "hdmi.empty"), x, 250*s, 23,
-                      GOLD if rows is None else DIM)
-        ordered = sorted(rows or [], key=lambda a: a["icao_hex"] != self.selected)
-        for i, a in enumerate(ordered):
-            y = (246 + 55*i)*s
-            if y > getattr(self, "list_bottom", self.bottom-70*s):
-                break
-            line = pg.Rect(self.mw, y-28*s, self.w-self.mw, 56*s)
-            self.hits.append((line, a["icao_hex"]))
-            if self.selected == a["icao_hex"]:
-                pg.draw.rect(screen, "#164e50", line)
-            self.text(a["callsign"] or a["icao_hex"], x, y, 19, GOLD, True)
-            self.text(f'{a["altitude"]} ft', x+215*s, y, 18, WHITE, False, True)
-            self.text(f'{a["ground_speed"]} kt', x+310*s, y, 18, WHITE, False, True)
-            self.text(f'{a["nm"]:.0f} NM', end, y, 18, GREEN, False, True)
+        column = max(0.1, (end - x) / 408)
+        if getattr(self, "list_bottom", self.bottom) > 130*s:
+            self.text(tr("hdmi.traffic"), x, 55*s, 25, WHITE, True)
+            self.text(len(rows) if rows is not None else "—", end, 55*s, 26, GREEN, True, True)
+            for key, offset in [("altitude", 215), ("speed", 310), ("range", 408)]:
+                self.text(tr("hdmi."+key), x+offset*column, 105*s, 14, DIM, False, True)
+            self.text("ICAO", x, 105*s, 14, DIM)
+            if not rows:
+                self.text(tr("hdmi.offline" if rows is None else "hdmi.empty"), x, 150*s, 19,
+                          GOLD if rows is None else DIM)
+            ordered = sorted(rows or [], key=lambda a: a["icao_hex"] != self.selected)
+            for i, a in enumerate(ordered):
+                y = (150 + 38*i)*s
+                if y > getattr(self, "list_bottom", self.bottom-70*s):
+                    break
+                line = pg.Rect(self.mw, y-18*s, self.w-self.mw, 36*s)
+                self.hits.append((line, a["icao_hex"]))
+                if self.selected == a["icao_hex"]:
+                    pg.draw.rect(screen, "#164e50", line)
+                self.text(a["callsign"] or a["icao_hex"], x, y, 19, GOLD, True)
+                self.text(f'{a["altitude"]} ft', x+215*column, y, 15, WHITE, False, True)
+                self.text(f'{a["ground_speed"]} kt', x+310*column, y, 15, WHITE, False, True)
+                self.text(f'{a["nm"]:.0f} NM', end, y, 15, GREEN, False, True)
         self.text("dump1090-fa   ·   1090 MHz", x, self.bottom-30*s, 19, DIM)
         pg.draw.circle(screen, GOLD if rows is None else GREEN, (end, self.bottom-30*s), 6)
         self.draw_top()
@@ -390,19 +389,19 @@ class Landscape:
         self.radar_panel = screen.subsurface((self.margin, 0, self.side, self.side))
         map_bg.hdmi_width = self.radar_width
         self.local = True
-        self.dashboard = Dashboard(screen, tuple(LOCATION_HOME), os.getenv("HDMI_LABEL", ""))
-        self.dashboard.list_bottom = self.layout(True)[0][1].top - 30
+        self.dashboard = Dashboard(screen, tuple(LOCATION_HOME), os.getenv("HDMI_LABEL", ""), self.radar_width)
+        self.dashboard.list_bottom = self.layout(True)[0][1].top - 70
         self.refresh = 0
         self.rows = None
         self.pressed = False
 
     def layout(self, local, radar=False):
         w, h = self.window.get_size()
-        start = self.dashboard.mw if local else (self.radar_width if radar else self.side)
+        start = self.radar_width
         cell = (w - start - 24) // 2
-        step = min(60, h // 16) if local else min(82, h // 9)
+        step = min(82, h // 9)
         rows = (len(self.pages) + 1) // 2
-        top = self.dashboard.bottom - rows * step - round(58*self.dashboard.scale) if local else (h - rows * step) // 2
+        top = (h - rows * step) // 2
         return [(page, pg.Rect(start + 12 + i % 2 * cell, top + i // 2 * step,
                                cell - 5, step - 7)) for i, page in enumerate(self.pages)]
 
@@ -452,8 +451,7 @@ class Landscape:
             self.window.fill(DARK, (0, self.side, self.side, h-self.side))
         if self.enabled(app):
             buttons = self.layout(local, radar)
-            if not local:
-                self.dashboard.text("FlightScnr", start+16, buttons[0][1].top-44, 32, GREEN, True)
+            self.dashboard.text("FlightScnr", self.radar_width+16, buttons[0][1].top-44, 32, GREEN, True)
             for page, rect in buttons:
                 active = page == ("local" if local else app.screen)
                 pg.draw.rect(self.window, GREEN if active else "#163348", rect, border_radius=8)
@@ -580,7 +578,7 @@ def main():
     screen = pg.display.set_mode((0, 0), pg.FULLSCREEN)
     print("FlightScnr HDMI", screen.get_size(), flush=True)
     pg.mouse.set_visible(True)
-    boot(screen)
+    theme.set_framebuffer_side(min(screen.get_size()))
     center = float(os.environ["HOME_LAT"]), float(os.environ["HOME_LON"])
     view = Dashboard(screen, center, os.getenv("HDMI_LABEL", ""))
     clock = pg.time.Clock()

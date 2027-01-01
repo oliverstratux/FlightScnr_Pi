@@ -73,8 +73,29 @@ systemctl --user start flightscnr-hdmi
 
 Disable any other full-screen kiosk in desktop autostart. The HDMI window uses
 the current desktop mode. Select 1920 x 1080 on a Full HD monitor.
-Click the checkbox and ACCEPT on the device to remember the warning.
-It remains visible for eight seconds on subsequent starts.
+The HDMI receiver starts directly on its map without the startup logo or warning
+screen. This mode is for display and hobby use, not safety-critical navigation.
+Other display profiles retain their own startup behavior.
+
+For a solid black Raspberry Pi desktop behind the HDMI display, create the
+user's PCManFM desktop configuration (reconfigure the desktop or log in again
+afterwards):
+
+```sh
+mkdir -p ~/.config/pcmanfm/default
+for n in 0 1; do
+    target="$HOME/.config/pcmanfm/default/desktop-items-$n.conf"
+    [ -f "$target" ] || cp "/etc/xdg/pcmanfm/default/desktop-items-$n.conf" "$target"
+    sed -i -e 's/^wallpaper_mode=.*/wallpaper_mode=color/' \
+        -e 's/^desktop_bg=.*/desktop_bg=#000000000000/' "$target"
+done
+```
+
+The navigation buttons use the same positions and width on every screen. On
+Local map the bottom receiver status strip ends at the edge of the map, leaving
+the right-hand column clear. The narrower column has less room for traffic rows.
+The flight board prefers Lyon Saint-Exupéry and displays locally inferred
+movements; it does not provide official flight schedules.
 
 In Local map, use the mouse wheel or + and - to zoom around the configured radar center.
 Right-click or press 1:1 to restore the starting zoom and clear selection.

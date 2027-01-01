@@ -314,7 +314,7 @@ class RoundTouchDisplay:
         self._quake_maps: dict[str, str] = {}
         self._quake_map_redraw = False
         self._secondary_activity = time.time()
-        self._boot_until = time.time() + BOOT_SPLASH_S
+        self._boot_until = time.time() + (0 if os.environ.get("FLIGHTSCNR_HDMI") == "1" else BOOT_SPLASH_S)
         self._wifi_setup_mode = False
         # None while the boot probe is still running (see _run_boot_wifi_probe).
         self._pending_wifi_setup: bool | None = None
@@ -486,6 +486,14 @@ class RoundTouchDisplay:
         ).start()
         self._migrate_off_hours_dim()
         self._apply_brightness()
+        if os.environ.get("FLIGHTSCNR_HDMI") == "1":
+            self._start_session_after_disclaimer()
+            if self._quick_needs_wifi_setup():
+                self._enter_wifi_setup(reason="boot")
+            else:
+                self._wifi_probe_late = True
+                self._request_session_backgrounds()
+                self._open_screen(SCREEN_RADAR)
         self._safe_draw()
 
     def _migrate_off_hours_dim(self) -> None:
